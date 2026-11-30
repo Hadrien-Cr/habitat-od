@@ -47,7 +47,7 @@ from omegaconf import DictConfig, OmegaConf
 from tqdm import tqdm
 
 from common.env_utils.env_base import ExplorationEnv, build_env, sensor_geometry
-from common.env_utils.object_annotations import get_all_objects, scene_world_mesh
+from common.env_utils.object_annotations import get_all_objects, scene_world_mesh, template_main_categories
 from common.env_utils.sense import object_id_image, target_instances, visible_object_ids
 from common.hybrid_exploration.exploration_map import MapConfig
 from common.hybrid_exploration.frontier_exp_agent import DiscretePlannerConfig, exploration_snapshot, obs_dilation_cells
@@ -59,9 +59,7 @@ from habitat_od_search.evaluator import (
     EpisodeObjects, EpisodeResult, EpisodeTrace, detection_hit, episode_result, failure_table, object_footprints, stop_reason_table,
     summary_table,
 )
-from habitat_od_search.hssd_rare_dataset import (
-    SceneEpisodes, SceneGoal, available_scenes, load_scene_episodes, main_category, template_main_categories,
-)
+from habitat_od_search.hssd_rare_dataset import SceneEpisodes, SceneGoal, available_scenes, load_scene_episodes, main_category
 from habitat_od_search.query_bank import target_query
 from habitat_od_search.search_agent import SearchAgent, SearchAgentConfig
 

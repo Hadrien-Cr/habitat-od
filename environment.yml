@@ -61,7 +61,7 @@ dependencies:
     - albumentations
     - connected-components-3d
     - pyntcloud
-    - transformers==4.37.2
+    - transformers==4.46.3
     - sentencepiece
     - icrawler
     - addict

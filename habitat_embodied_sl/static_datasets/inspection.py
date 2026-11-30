@@ -39,7 +39,7 @@ def matched_table(vocabulary: Vocabulary, matches: list) -> pd.DataFrame:
 def plot_matched_counts(records: list, classes: tuple, matched: set) -> None:
     """Object count of each matched class among records, log scale, the classes category_ids keeps in blue."""
     counts = Counter(classes[annotation["category_id"]] for record in records for annotation in record["annotations"] if annotation["category_id"] in matched)
-    kept = {classes[index] for index in category_ids(records, classes, matched)[0]}
+    kept = {classes[index] for index in category_ids(records, classes, matched, MIN_OCCURRENCES)[0]}
     names = sorted(counts, key=counts.get, reverse=True)
     _, ax = plt.subplots(figsize=(8, max(4, len(names) * 0.18)))
     ax.barh(names, [counts[name] for name in names], color=["#2a78d6" if name in kept else "#b0b0b0" for name in names])

@@ -1,11 +1,12 @@
-"""Vocabulary of a static test set (nyu_depth_v2.py, sunrgbd.py, and detection_sources.py's sources' matched classes): its raw class names grouped by canonical spelling
-(lowercased, "_" and "-" read as spaces, a trailing plural "s" dropped), each group named by its most frequent
-spelling and kept with at least MIN_OCCURRENCES objects, so classes with a handful of test objects don't dominate
-the mean AP."""
+"""Vocabulary of a static test set (nyu_depth_v2.py, sunrgbd.py, and detection_sources.py's sources), counted on its
+--max-images drawn images: its raw class names grouped by canonical spelling (lowercased, "_" and "-" read as spaces, a
+trailing plural "s" dropped), each group named by its most frequent spelling and kept with at least --min-occurrences
+objects: 1 for a set's vanilla test set (<set>_vanilla), every class; MIN_OCCURRENCES for its common_frequent one
+(<set>_common_frequent), so classes with a handful of test objects don't dominate the mean AP."""
 from collections import Counter, defaultdict
 from typing import Iterable
 
-MIN_OCCURRENCES = 100
+MIN_OCCURRENCES = 11  # more than 10 objects, LVIS's rare/common boundary
 
 
 def spelling(name: str) -> str:
@@ -19,13 +20,12 @@ def canonical(name: str) -> str:
     return spelled[:-1] if spelled.endswith("s") and not spelled.endswith("ss") else spelled
 
 
-def frequent_classes(occurrences: Iterable[str], excluded: tuple) -> dict:
-    """{raw name: class} of occurrences' raw names (one per object) whose group has at least MIN_OCCURRENCES objects
-    and whose class is not excluded, a group's class its most frequent spelling."""
+def frequent_classes(occurrences: Iterable[str], min_occurrences: int) -> dict:
+    """{raw name: class} of occurrences' raw names (one per object) whose group has at least min_occurrences objects, a
+    group's class its most frequent spelling."""
     raw_counts = Counter(occurrences)
     groups = defaultdict(Counter)
     for name, count in raw_counts.items():
         groups[canonical(name)][spelling(name)] += count
-    named = {key: group.most_common(1)[0][0] for key, group in groups.items() if sum(group.values()) >= MIN_OCCURRENCES}
-    classes = {key: name for key, name in named.items() if name not in excluded}
+    classes = {key: group.most_common(1)[0][0] for key, group in groups.items() if sum(group.values()) >= min_occurrences}
     return {name: classes[canonical(name)] for name in raw_counts if canonical(name) in classes}

@@ -43,6 +43,9 @@ _TOP_K = 5
 _TIDE_BACKGROUND_IOU = 0.1
 _TIDE_ORACLE_FIELDS = {"Cls": ("category_id",), "Loc": ("bbox", "box3d", "area")}
 _MAX_HEATMAP_CLASSES = 60  # more is unreadable and can exceed matplotlib's 2^16-pixel figure limit (NYU's 890 classes)
+DISPLAY_SCORE_THRESH = 0.3  # detections kept in logged images and confusion matrices; AP keeps every one
+TIDE_TASKS = ("tide", "tide_OCPP")
+_AP_SUMMARY = ("AP", "AP50", "AP75", "APs", "APm", "APl")
 
 
 def _xywh_to_xyxy(box: list) -> list:
@@ -127,13 +130,6 @@ def _save_confusion_heatmap(matrix: np.ndarray, labels: list, out_path: Path) ->
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
-
-
-def save_classification_confusion(true_classes: np.ndarray, predicted_classes: np.ndarray, classes: list, out_path: Path) -> None:
-    """Heatmap (_save_confusion_heatmap) of the confusion matrix of predicted_classes against true_classes, indices into classes."""
-    matrix = np.zeros((len(classes), len(classes)), dtype=np.int64)
-    np.add.at(matrix, (true_classes, predicted_classes), 1)
-    _save_confusion_heatmap(matrix, classes, out_path)
 
 
 def one_class_per_proposal(detections: List[dict]) -> List[dict]:
@@ -680,6 +676,85 @@ def tide_daps(coco_eval: COCOeval) -> Dict[str, float]:
         base_ap = single_threshold_ap(coco_eval)
         oracles = _oracle_datasets(coco_eval, tide_errors(coco_eval))
         return {name: max(_oracle_ap(coco_eval, *oracle) - base_ap, 0.0) for name, oracle in oracles.items()}
+
+
+def _finite(scores: Dict[str, float]) -> Dict[str, float]:
+    """scores without the NaNs of classes or sizes the dataset has no box of."""
+    return {name: score for name, score in scores.items() if not np.isnan(score)}
+
+
+def _summarized(coco_eval: COCOeval) -> COCOeval:
+    """coco_eval evaluated, accumulated and summarized, its printing silenced."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        coco_eval.evaluate()
+        coco_eval.accumulate()
+        coco_eval.summarize()
+    return coco_eval
+
+
+def _ocpp_eval(coco_eval: COCOeval) -> COCOeval:
+    """_summarized COCOeval of coco_eval's detections kept one class per proposal (OCPP), under coco_eval's params."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        detections = coco_eval.cocoGt.loadRes(one_class_per_proposal(coco_eval.cocoDt.dataset["annotations"]))
+    ocpp = COCOeval(coco_eval.cocoGt, detections, "bbox")
+    ocpp.params = copy.deepcopy(coco_eval.params)
+    return _summarized(ocpp)
+
+
+def _tide(coco_eval: COCOeval) -> Dict[str, float]:
+    """tide_daps of coco_eval's detections at IoU 0.5 alone, every area, up to 100 detections an image."""
+    ap50_eval = COCOeval(coco_eval.cocoGt, coco_eval.cocoDt, "bbox")
+    ap50_eval.params.imgIds, ap50_eval.params.iouThrs = coco_eval.params.imgIds, np.array([0.5])
+    ap50_eval.params.areaRng, ap50_eval.params.areaRngLbl, ap50_eval.params.maxDets = [[0, 1e10]], ["all"], [100]
+    return _finite(tide_daps(ap50_eval))
+
+
+def _ap_summary(coco_eval: COCOeval) -> Dict[str, float]:
+    """coco_eval's summarized _AP_SUMMARY, in percent, without those of sizes the dataset has no box of."""
+    return {name: float(stat * 100) for name, stat in zip(_AP_SUMMARY, coco_eval.stats) if stat >= 0}
+
+
+def _class_ap50s(coco_eval: COCOeval, class_names: list) -> Dict[str, float]:
+    """{AP50-<class>: its AP50} of every class with some box."""
+    precisions = coco_eval.eval["precision"][0, :, :, 0, -1]
+    return _finite({f"AP50-{name}": mean_precision(precision) for name, precision in zip(class_names, precisions.T)})
+
+
+def score_predictions(gt_json: Path, predictions_json: Path) -> Dict[str, Dict[str, float]]:
+    """predictions_json's COCO detections scored against gt_json's boxes: "AP" (_AP_SUMMARY), "class_AP" (AP50 at IoU 0.5,
+    whose stricter thresholds mostly measure box tightness) and "tide" (TIDE's dAP50s), then the same of the detections
+    kept one class per proposal as "AP_OCPP", "class_AP_OCPP" and "tide_OCPP"."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        ground_truth = COCO(str(gt_json))
+        coco_eval = _summarized(COCOeval(ground_truth, ground_truth.loadRes(str(predictions_json)), "bbox"))
+    class_names = [category["name"] for category in ground_truth.loadCats(ground_truth.getCatIds())]
+    ocpp = _ocpp_eval(coco_eval)
+    return {
+        "AP": _ap_summary(coco_eval), "class_AP": _class_ap50s(coco_eval, class_names), "tide": _tide(coco_eval),
+        "AP_OCPP": _ap_summary(ocpp), "class_AP_OCPP": _class_ap50s(ocpp, class_names), "tide_OCPP": _tide(ocpp),
+    }
+
+
+def detection_report(tasks: Dict[str, Dict[str, float]]) -> str:
+    """score_predictions' tasks as tables: the AP summary, each class's AP50 and TIDE's dAP50s, each without and with OCPP."""
+    summary = [[name, *(tasks[task].get(metric) for metric in _AP_SUMMARY)] for name, task in (("bbox", "AP"), ("bbox OCPP", "AP_OCPP"))]
+    classes = [(key[len("AP50-"):], ap50, tasks["class_AP_OCPP"].get(key)) for key, ap50 in tasks["class_AP"].items()]
+    class_rows = itertools.zip_longest(*[iter(itertools.chain(*classes))] * 6)
+    tide_rows = [(name, *(tasks[task].get(name) for task in TIDE_TASKS)) for name in tasks["tide"]]
+    return "\n\n".join([
+        f"bbox AP:\n{tabulate(summary, headers=['', *_AP_SUMMARY], tablefmt='pipe', floatfmt='.3f')}",
+        f"Per-category bbox AP50:\n{tabulate(class_rows, headers=['category', 'AP50', 'OCPP'] * 2, tablefmt='pipe', floatfmt='.3f', numalign='left')}",
+        f"TIDE bbox dAP50:\n{tabulate(tide_rows, headers=['error', *TIDE_TASKS], tablefmt='pipe', floatfmt='.3f')}",
+    ])
+
+
+def save_detection_plots(tasks: Dict[str, Dict[str, float]], gt_json: Path, predictions_json: Path, iteration: int) -> None:
+    """Next to predictions_json, as of iteration: its confusion matrix against gt_json over DISPLAY_SCORE_THRESH, and the
+    dAP50s of each of tasks' TIDE_TASKS."""
+    out_dir = predictions_json.parent
+    compute_confusion_matrix(predictions_json, gt_json, out_dir / f"confusion_matrix_iter{iteration:05d}.png", score_threshold=DISPLAY_SCORE_THRESH)
+    for task in TIDE_TASKS:
+        plot_tide_errors(tasks[task], f"{task}, {out_dir.name}, iteration {iteration}", out_dir / f"{task}_iter{iteration:05d}.png")
 
 
 @dataclass(frozen=True)

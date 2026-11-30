@@ -41,8 +41,9 @@ come from, out of it; they belong with the code that builds them (`common/env_ut
 - (1.2) **Detect** (`Detector.predict`) on the rgb, which Detic resizes to a `input_image_size` shortest edge and SAM to
   its own 1024 long side:
   - (1.2.1) Detic's CenterNet2 proposals are refined through every cascade stage's class-agnostic box regression.
-  - (1.2.2) Each box is scored by its proposal objectness only. Boxes under `detector.score_thresh` (0.4, so a small object at
-    the edge of the view, like an egg at 0.49, still counts) are dropped, then one class-agnostic NMS at `detector.nms_thresh`
+  - (1.2.2) Each box is scored by its proposal objectness only. Boxes under `detector.score_thresh` (0.3, so a small object at
+    the edge of the view, like an egg at 0.49, still counts, and a counter top filling a close view is still detected in
+    about half of the frames) are dropped, then one class-agnostic NMS at `detector.nms_thresh`
     (0.5) runs, keeping Detic's top-k per image.
   - (1.2.3) Each box gets a region embedding: its last-stage box-head features projected into CLIP text space, normalized.
   - (1.2.4) Masks come from SAM (`vit_b`) prompted with the boxes, or from Detic's mask head when `detector.sam_checkpoint` is null,
@@ -58,23 +59,18 @@ come from, out of it; they belong with the code that builds them (`common/env_ut
     distances. Flat objects such as paintings hang only a few cm off their wall, so they stay.
 - (1.4) **Fuse** (`add_processed`, into the list of fused objects):
   - (1.4.1) Skip detections with fewer than 10 points (`min_points_threshold`, lowered from concept-graphs' 16 for small objects).
-  - (1.4.2) **Denoise the detection:** downsample to 2.5 cm voxels. Keep the largest tight DBSCAN cluster (eps 5 cm, min 5),
-    plus any small clusters (< 15% of its size) within 10 cm of it. This keeps thin parts and drops mask spill onto a
-    neighbouring object.
+  - (1.4.2) **Denoise the detection:** downsample to 2.5 cm voxels. Keep only the largest tight DBSCAN cluster (eps 5 cm,
+    min 5; `detection_max_attached_fraction` 0, so no smaller cluster is attached back). This drops mask spill onto a
+    neighbouring object, which would otherwise pull it into this one (a kettle's mask spilling onto the bowl beside it).
   - (1.4.3) **Match:** score the detection against each existing object. The spatial term is its 3D IoU with the part of that
     object visible in this frame (object points near the frame's downsampled depth cloud). The match score is that IoU
     plus the cosine similarity of their region embeddings, or 0 when the IoU is under 0.1. The detection merges into
     the best-scoring object, or becomes a new object if every score is 0.
   - (1.4.4) **Protect smaller objects:** before a merge or add, drop the detection's points within 2.5 cm of any smaller object
     other than the target, so a large object can't absorb what lies on it. A new object still needs ≥ 10 points.
-  - (1.4.5) **Absorb covered parts** (`_covered_parts`, `_absorbed`): a smaller object at least half of whose points
-    (`absorb_covered_fraction` 0.5) lie within 2.5 cm of a merged detection's is a part of the target object it was
-    split into, not something lying on it, which its detections' masks rarely include (at most 0.3 of an object on a
-    counter top, all of a fridge's side panel or the stickers on its door). Once the frame's detections are matched, each
-    such part merges into the target.
-  - (1.4.6) **Merge:** points are voxel-merged, each point keeping a count of the detections it appeared in. Region embedding
+  - (1.4.5) **Merge:** points are voxel-merged, each point keeping a count of the detections it appeared in. Region embedding
     and objectness are averaged, weighted by detection counts. Detected frames are unioned.
-  - (1.4.7) **Merge overlapping objects:** a pair merges when overlap ratio > 0.5, embedding similarity > 0.5 and their
+  - (1.4.6) **Merge overlapping objects:** a pair merges when overlap ratio > 0.5, embedding similarity > 0.5 and their
     sum > 1.2. Pairs merge greedily, highest sum first.
 - (1.5) **Steer.** The step's lifted detections (1.3) also go to `agent.update_detections`, whose `ObjectTracker`
   (`common/hybrid_exploration/object_tracker.py`) denoises each as in 1.4.2 (detections under 10 points skipped) and
@@ -100,13 +96,13 @@ come from, out of it; they belong with the code that builds them (`common/env_ut
   closest to the goal on that FMM distance (the smallest turn on ties). Once exploration ends, the last step's 3-tile
   (observation, belief map cropped to the 5 x 5 m around the agent, ground truth) snapshot is saved as
   the record's `exploration_snapshot.png`, which the build copies to `datasets/<run_name>/<scene>/`. Once the record is
-  saved, every recorded step's detections (`load_detections`) and ground truth are read back and drawn on its rgb
-  (`segmentation_tile`), tile for tile, to the record's `predictions_mosaic.jpg` and `ground_truth_mosaic.jpg`
+  saved, every recorded step's detections (`load_detections`, boxes and masks without labels, each detection its own tab20 color, `plot_unlabeled_pred`) and
+  ground truth (`segmentation_tile`) are read back and drawn on its rgb, tile for tile, to the record's `predictions_mosaic.jpg` and `ground_truth_mosaic.jpg`
   (`save_step_mosaics`, 5 tiles per row; split into `<name>_<part>.jpg` of at most 32 rows each).
 - (1.6) **Ground truth:** the step's ground-truth instances come from the `bbsgt` sensor, filtered by
   `object_params.min_area_fraction` (box area ≥ 5e-4 of the frame's pixels) and `filter_low_visibility`/`min_mesh_visibility_fraction`
-  (`mesh_visibility_fraction`: the sum of the mask's connected components' own bounding-box areas, over the object's largest
-  box face projected at the mask's mean depth),
+  (`mesh_visibility_fraction`: the mask's area counted in square tiles 1% of the frame's width a side, every tile it touches,
+  clipped to the mask's bounding rectangle, over the object's largest box face projected at the mask's mean depth),
   and remapped to the kept classes. They don't affect the map; they are kept RLE-encoded, with their object id and
   visibility fraction, for recovery (5.3).
 - (1.7) **Stop** when the agent returns `stop`: when its last 3 steps all collided (`HybridConfig.max_successive_collisions`)
@@ -141,8 +137,8 @@ recorded fusion one (`ConceptGraphConfig`, in `scene.json`).
 - (2.6) Drop objects with fewer than 10 points.
 - (2.7) **Merge adjacent parts** (`_merge_adjacent`): parts of one object fused apart (a house plant and its pot, a
   counter's top and its cabinet) fuse into one object. Repeatedly merge the most similar pair that passes both of these:
-  - (2.7.1) region-embedding similarity ≥ 0.5 (`adjacent_visual_sim_thresh`; such parts measure 0.54 to 0.56, an object
-    on a counter top or a fridge door against it at most 0.25);
+  - (2.7.1) region-embedding similarity ≥ 0.9 (`adjacent_visual_sim_thresh`; only near-identical parts merge: touching
+    neighbours, like a kettle and the bowl beside it, reach the 0.54 to 0.56 of an object's own parts);
   - (2.7.2) some point of one lies within 5 cm of some point of the other.
 
   The result is the resolved objects, all of class `UNCLASSIFIED`.
@@ -153,7 +149,8 @@ recorded fusion one (`ConceptGraphConfig`, in `scene.json`).
   the object of the nearest resolved point within 2.5 cm. An object counts as visible in a frame if it gets ≥ 5e-4
   (`_MIN_RAYTRACED_FRACTION`) of the frame's pixels and its `mesh_visibility_fraction` is ≥ the collection config's `object_params.min_mesh_visibility_fraction` (0.2), the one the ground truth is filtered with (1.6).
 - (3.2) **Detection rate:** the share of the frames showing the object in which it was actually detected.
-  Objects under 0.3 are dropped, which removes spurious one-off detections.
+  Objects under 0.1 (`min_detection_rate`) are dropped, which removes spurious one-off detections while keeping large
+  objects seen up close, like a counter top that fills the view and is detected in few of the frames showing it.
 - (3.3) **Foreground score:** detection rate × objectness.
 
 ### 4. Classify (`concept_graph.classify`)
@@ -306,6 +303,7 @@ scene name order, into its json, mosaic and class counts; rerun it after rewriti
 | `object_ds/scenes/<scene>.json`, `train/scenes/<scene>.json`, `val/scenes/<scene>.json`, `test/scenes/<scene>.json` | one scene's records of the split, which merging pools into its json: `frames` and `retrieved_objects` for an object-view set; `images` and `annotations` (each pointing at its image by its index in the shard, ids assigned when pooled) for the COCO sets |
 | `object_ds/object_ds_mosaic.jpg`, `train/train_mosaic.jpg`, `val/val_mosaic.jpg`, `test/test_mosaic.jpg` | 32 records of the split, read back from its json and drawn in random order, each its frame with its annotations' boxes and classes |
 | `object_ds/object_ds_class_counts.png`, `train/train_class_counts.png`, `val/val_class_counts.png`, `test/test_class_counts.png` | the split's non-crowd annotation count per class (one per view for a variant), stacked by scene on a log scale, written when the split is merged; the static test sets (`static_datasets/`) get theirs too |
+| `train/train_card.yaml`, `val/val_card.yaml`, `test/test_card.yaml` | a COCO split's card (`dataset_writers.py`'s `_save_card`), written when it is merged: its registered name, image, object and ignored region counts, its build's scalar settings, and each class's object and image counts, most objects first |
 
 Each train scene's raw record, `<raw_root>/<run_name>/<scene>/` (`raw_root` from the collection config, `raw/` in the repo, gitignored;
 about 0.3 GB per 1,000-step train scene), lossless so a build from it is a build from `collect_train.py`'s own memory:
@@ -348,20 +346,20 @@ folder `images/planner/` (6.1), and `scene.json` (the scene name), written last;
 | `config/r50_procthor30_embodied_sl.yaml`, `config/r50_procthor100_embodied_sl.yaml` | `r50_procthor8_embodied_sl.yaml` scored on the class set's datasets: its `DATASETS.TEST` the set's test split (whose classes are the training classes), val split, `V4_full` train frames and NYU Depth V2; `run.sh` sets `DATASETS.TRAIN` |
 | `meta_arch.py` | `CustomFT_Detic`, Detic's `CustomRCNN` registered as a `META_ARCHITECTURE` for fine-tuning its ROI heads on a train variant's `ObjectViewsDataset`, on the proposals of a frozen teacher copy of the checkpoint's backbone and proposal generator; trained by `main.py` |
 | `main.py` | the fine-tuning of `CustomFT_Detic` on the train split its config names in `DATASETS.TRAIN`, scored on its `DATASETS.TEST` (optimizer: Detic's, honoring `SOLVER.OPTIMIZER` and `SOLVER.BACKBONE_MULTIPLIER`; training frames resized and flipped as `INPUT.MIN_SIZE_TRAIN` and `INPUT.RANDOM_FLIP` say), into `logs/<--run-name, or the config-file stem>/`: `results.json` (last and best evaluation), `metrics.png`, `vocabulary_tsne.png`, `class_ap.png` (per-class AP50 at each evaluation, written in its cell), `vocabulary_similarity.png` (the classes' CLIP cosine similarity × 100, written in its cell), `class_table.csv` (per class: training objects and views, test instances, first, best and last AP50), `box_areas.png` (train and test box sizes), confusion matrices |
-| `config/r50_detic.yaml` | `CustomFT_Detic` on Detic's R50 checkpoint (`Detic_LCOCOI21k_CLIP_R5021k_640b32_4x_ft4x_max-size.pth`), whose FrozenBN backbone the adaptation baselines adapt: the source model, base of every `r50_*` config, its `DATASETS.TEST` procthor8's test set (whose classes are the training classes), its `V4_full` train frames and NYU Depth V2 |
+| `config/r50_detic.yaml` | `CustomFT_Detic` on Detic's R50 checkpoint (`Detic_LCOCOI21k_CLIP_R5021k_640b32_4x_ft4x_max-size.pth`), whose FrozenBN backbone the adaptation baselines adapt: the source model, base of every `r50_*` config, its `DATASETS.TEST` procthor8's test set (whose classes are the training classes), its `V4_full` train frames and NYU Depth V2 (`nyu_common_frequent`) |
 | `config/r50_procthor8_embodied_sl.yaml`, `config/r50_procthor8_embodied_sl_{V1_pseudo,V2_drop_add,V3_cls_box_drop_add,V4_full}.yaml` | the reference fine-tune: AdamW 1e-4, the student backbone at × 0.1, training frames at the test scale (800) and never flipped, seed 0, 1,000 iterations evaluated every 500, only `model_final.pth` saved; one config per variant dataset, naming its split in `DATASETS.TRAIN`. Object views are drawn class-balanced (`balanced_loader`), `V4_full`'s frames uniformly (detectron2's train loader) |
 | `config/r50_procthor8_embodied_sl_V4_full_bgneg.yaml` | `V4_full` with Detic's own `DeticCascadeROIHeads`, which also train on background proposals, instead of `PositiveOnlyDeticCascadeROIHeads`: a training setting, sound only where every object of a frame is labelled |
 | `mean_teacher.py`, `config/r50_procthor8_unsup_mean_teacher.yaml` | the Mean-Teacher baseline on the reference's settings: `main.py`'s training with its labels replaced by a moving-average teacher's detections (score ≥ 0.5) on the `V3_cls_box_drop_add` variant's frames, the student trained on a photometrically augmented copy, the teacher (momentum 0.999) evaluated and reported, into `logs/<--run-name, or the config-file stem>/` |
 | `DATASETS.TEST` (`main.py`, `adapt.py`, `mean_teacher.py`) | the registered splits a run scores (`common/env_utils/dataset_registry.py`, `<run_name>_<split>`): `adapt.py` once, `main.py` and `mean_teacher.py` the first at every evaluation and every one at the last only (their initial scores are the source model's), each in its own vocabulary: the classifier is reset to the split's class names' CLIP embeddings, then back to the training classes, the first's. Logged as `<split>/<task>/...` in `metrics.json` (tasks `AP`, `class_AP`, `tide`, `AP_OCPP`, `class_AP_OCPP`, `tide_OCPP`), and under the first's results in `results.json` |
-| `static_datasets/nyu_depth_v2.py` | NYU Depth V2's labeled subset (or `--frames` of it) as such a test set: one box per (class, instance) pair of a frame, `vocabulary.py`'s classes but wall, floor, ceiling and unknown (47 classes, 21,972 boxes of the 1,449 frames) |
-| `static_datasets/sunrgbd.py` | SUN RGB-D's 2D boxes (`SUNRGBDMeta2DBB_v2.mat`), every frame but the NYU Depth V2 ones it includes (or `--frames` of it), as such a test set: each box as its filled rectangle, clipped to the image (`common/utils/dataset_writers.py`'s `box_instances`), `vocabulary.py`'s classes but wall, floor, ceiling, otherprop and unknown |
-| `static_datasets/vocabulary.py` | a static test set's classes: raw names grouped by canonical spelling (lowercased, `_`/`-` as spaces, a trailing plural `s` dropped), each named by its most frequent spelling, kept with at least 100 objects (`MIN_OCCURRENCES`); the other classes' objects are left unannotated |
-| `static_datasets/detection_sources.py` | the test sets of broad-vocabulary detection datasets (`lvis_val.py`, `objects365.py`, `egoobjects.py`): their classes at least `--sim-word-thresh` (0.9) CLIP text cosine-similar to some `--vocab` word (`common/vision/detic.py`'s `matched_classes`, both prompted as `a <name>`), up to `--max-images` (seed 0) of the images showing one, then `vocabulary.py`'s classes of their objects; the other classes' objects are left out. A federated source's class unverified on an image (neither annotated exhaustively nor listed absent) gets a whole-image `iscrowd` box per category there, so COCOeval ignores that category's unmatched detections on it, as LVIS's evaluation does |
+| `static_datasets/nyu_depth_v2.py` | NYU Depth V2's labeled subset (all 1,449 frames, fewer than `--max-images`) as such a test set: one box per (class, instance) pair of a frame, `vocabulary.py`'s classes, into `datasets/nyu_{vanilla,common_frequent}` |
+| `static_datasets/sunrgbd.py` | SUN RGB-D's 2D boxes (`SUNRGBDMeta2DBB_v2.mat`), `--max-images` (2,000) random frames but the NYU Depth V2 ones it includes, as such a test set: each box as its filled rectangle, clipped to the image (`common/utils/dataset_writers.py`'s `box_instances`), `vocabulary.py`'s classes, into `datasets/sunrgbd_{vanilla,common_frequent}` |
+| `static_datasets/vocabulary.py` | a static test set's classes, counted on its drawn images (`--max-images`, 2,000 at random, seed 0, `random_subset` in `static_datasets/__init__.py`): raw names grouped by canonical spelling (lowercased, `_`/`-` as spaces, a trailing plural `s` dropped), each named by its most frequent spelling, kept with at least `--min-occurrences` objects: 1 for `<set>_vanilla` (every class), 11 (`MIN_OCCURRENCES`, more than 10, LVIS's rare/common boundary) for `<set>_common_frequent`; the other classes' objects are left unannotated |
+| `static_datasets/detection_sources.py` | the test sets of broad-vocabulary detection datasets (`lvis_val.py`, `objects365.py`, `egoobjects.py`): `--max-images` (2,000, seed 0) of the images showing an object, then `vocabulary.py`'s classes of their objects; the other classes' objects are left out. A federated source's class unverified on an image (neither annotated exhaustively nor listed absent) gets a whole-image `iscrowd` box per category there, so COCOeval ignores that category's unmatched detections on it, as LVIS's evaluation does |
 | `static_datasets/lvis_val.py` | LVIS v1 val (federated) as such a test set, each object its polygons' mask |
 | `static_datasets/objects365.py` | Objects365 v2 val (exhaustive) as such a test set, each box its filled rectangle, crowd boxes as `iscrowd` |
 | `static_datasets/egoobjects.py` | EgoObjects' eval split (federated, LVIS-format json) as such a test set, each box its filled rectangle |
 | `static_datasets/inspection.py` | the views of a `detection_sources.py` source its notebook (`notebooks/{lvis,objects365,egoobjects}_visualization.ipynb`) draws: example records, its classes `matched_classes` keeps, their object counts against `MIN_OCCURRENCES`, and for a federated source the share of the images showing each matched class where it is annotated exhaustively, not exhaustively, listed absent or unverified |
-| `static_datasets/lvis_class_mosaic.py` | a mosaic of LVIS v1 train images, one row of up to 10 per LVIS class `matched_classes` keeps for `--vocab`, its boxes drawn: what `lvis_val.py`'s `--vocab`/`--sim-word-thresh` would keep |
+| `static_datasets/lvis_class_mosaic.py` | a mosaic of LVIS v1 train images, one row of up to 10 per LVIS class `matched_classes` keeps for `--vocab`, its boxes drawn |
 | `experiment_readme.md` | the plan of the embodied-SL experiments, their names, status and results |
 | `adapt.py` | the adaptation baselines below: the source model adapted by `--method`, scored once on the test set into `logs/<--run-name, or the config-file stem and method>/` (`results.json`, confusion matrices, `adapt.yaml`); run as `r50_procthor8_source` and `r50_procthor8_unsup_norm` |
 | `config/r50_procthor8_unsup_norm.yaml` | NORM's hyperparameters |

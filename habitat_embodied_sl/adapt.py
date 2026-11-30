@@ -53,13 +53,13 @@ def scene_batches(records: List[dict], batch_size: int) -> List[List[int]]:
 
 
 def scene_order_scores(cfg, model: nn.Module, dataset_name: str, batch_size: int) -> dict:
-    """dataset_name's ClassAP50Evaluator scores of model, run on its scene_batches."""
+    """dataset_name's DetectionTasksEvaluator scores of model, run on its scene_batches."""
     records = DatasetCatalog.get(dataset_name)
     loader = DataLoader(
         MapDataset(records, DatasetMapper(cfg, is_train=False)), batch_sampler=scene_batches(records, batch_size),
         collate_fn=trivial_batch_collator, num_workers=cfg.DATALOADER.NUM_WORKERS,
     )
-    return inference_on_dataset(model, loader, build_evaluator(cfg, dataset_name, model))
+    return inference_on_dataset(model, loader, build_evaluator(cfg, dataset_name))
 
 
 def main(args):

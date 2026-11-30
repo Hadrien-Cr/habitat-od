@@ -1,7 +1,8 @@
 """Splits pooling several scenes, each in its own folder <split>/: every frame as <images_dir>/<scene>_<frame>.jpg, a
 folder in the dataset (datasets/<run_name>/images/), plus <split>/<split>.json and
 <split>/<split>_mosaic.jpg, _MOSAIC_RECORDS of the split's records read back from that json and drawn in random order,
-and <split>/<split>_class_counts.png, its annotation (or view) count per class stacked by scene.
+and <split>/<split>_class_counts.png, its annotation (or view) count per class stacked by scene, and a COCO split's
+<split>/<split>_card.yaml, its counts and build settings at a glance (_save_card).
 Each scene is written on its own (write_scene), its records to its shard <split>/scenes/<scene>.json, so scenes can be
 written by parallel processes; merge, run once they are all done (habitat_embodied_sl/merge.py), pools every shard into
 <split>.json, its "info" the dataset's config. A dataset holds one split (build_dataset.py's one variant) or
@@ -15,12 +16,14 @@ in); its image, annotation and category ids start at 1 (category id = class inde
 treats annotation id 0 as unmatched and detectron2 expects categories in [1, #categories]."""
 import json
 import shutil
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Tuple, Union
 
 import numpy as np
 import torch
+import yaml
 from detectron2.data import DatasetMapper
 from detectron2.data.datasets import load_coco_json
 from detectron2.structures import Instances
@@ -111,6 +114,23 @@ def _save_class_counts(records: List[dict], categories: list, split_dir: Path) -
     return plot_class_counts(scene_counts, categories, title, split_dir / f"{split_dir.name}_class_counts.png")
 
 
+def _save_card(records: List[dict], categories: list, info: dict, split_dir: Path) -> None:
+    """split_dir/<split>_card.yaml: the split's registered name, its image, object (non-crowd) and ignored region counts, its
+    build's scalar settings (info's), and each class's object and image counts, most objects first."""
+    labelled = [(record["image_id"], annotation["category_id"]) for record in records for annotation in record["annotations"] if not annotation.get("iscrowd")]
+    objects, images = Counter(class_id for _, class_id in labelled), Counter(class_id for _, class_id in set(labelled))
+    card = {
+        "registered_as": f"{split_dir.parent.name}_{split_dir.name}",
+        "images": len(records),
+        "objects": len(labelled),
+        "ignored_regions": sum(annotation.get("iscrowd", 0) for record in records for annotation in record["annotations"]),
+        "classes": len(categories),
+        "build": {key: value for key, value in info.items() if not isinstance(value, (list, dict))},
+        "class_counts": {categories[class_id]: {"objects": objects[class_id], "images": images[class_id]} for class_id in sorted(range(len(categories)), key=lambda class_id: -objects[class_id])},
+    }
+    (split_dir / f"{split_dir.name}_card.yaml").write_text(yaml.safe_dump(card, sort_keys=False, default_flow_style=None, width=200))
+
+
 @dataclass(frozen=True)
 class ObjectViewsWriter:
     split_dir: Path
@@ -161,7 +181,7 @@ class CocoFramesWriter:
         write_json(scene_shard_path(self.split_dir, scene), {"images": images, "annotations": annotations})
 
     def merge(self, rng: np.random.Generator) -> None:
-        """<split>.json pooling every scene's shard, then its mosaic and class counts; nothing without any shard. Categories keep
+        """<split>.json pooling every scene's shard, then its mosaic, class counts and card; nothing without any shard. Categories keep
         self.categories' order, the train sets' (ObjectViewsWriter) class order, so a class index means the same class in both."""
         shards = _scene_shards(self.split_dir)
         if not shards:
@@ -173,6 +193,7 @@ class CocoFramesWriter:
         records = load_coco_json(str(json_path), str(self.images_dir), dataset_name=str(json_path))
         _save_mosaic(records, self.categories, self.split_dir, rng)
         _save_class_counts(records, self.categories, self.split_dir)
+        _save_card(records, self.categories, self.info, self.split_dir)
 
 
 def box_instances(boxes: np.ndarray, classes: list, infos: list, image_size: tuple) -> Instances:

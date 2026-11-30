@@ -3,4 +3,4 @@
 # variant split in DATASETS.TRAIN on the command line
 _BASE_: "r50_procthor8_embodied_sl.yaml"
 DATASETS:
-  TEST: ("procthor30_eval_test", "procthor30_eval_val", "procthor30_V4_full_train", "nyu_depth_v2_test")
+  TEST: ("procthor30_eval_test", "procthor30_eval_val", "procthor30_V4_full_train", "nyu_common_frequent_test")

@@ -1,5 +1,5 @@
 from dataclasses import dataclass, replace
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterator, List, Optional, Tuple
 
 import numpy as np
 import torch
@@ -28,20 +28,20 @@ _SIZE_MARGIN = 0.5
 class ConceptGraphConfig:
     """concept-graphs' fusion parameters (conceptgraph/configs/slam_pipeline/base.yaml + README overlap run), used while
     exploring (add_processed, the agent's ObjectTracker), overridden by the collection config's fusion section and recorded
-    in full in its raw run's config.yaml, plus absorb_covered_fraction; min_points_threshold
-    lowered from 16 so small objects (an egg spans about 15 voxels) are kept."""
+    in full in its raw run's config.yaml; min_points_threshold lowered from 16 so small objects (an egg spans about 15
+    voxels) are kept, and detection_max_attached_fraction from 0.15 so a detection's mask spill onto a touching neighbour
+    is never attached back to it."""
 
     downsample_voxel_size: float = 0.025
     dbscan_eps: float = 0.1
     min_points_threshold: int = 10
     detection_dbscan_eps: float = 0.05
     detection_dbscan_min_points: int = 5
-    detection_max_attached_fraction: float = 0.15
+    detection_max_attached_fraction: float = 0.0
     match_iou_thresh: float = 0.1
     merge_object_thresh: float = 1.2
     merge_overlap_thresh: float = 0.5
     merge_visual_sim_thresh: float = 0.5
-    absorb_covered_fraction: float = 0.5
 
 
 @dataclass(frozen=True)
@@ -56,8 +56,8 @@ class ResolveConfig:
     dbscan_eps: float = 0.1
     dbscan_min_points: int = 10
     adjacent_distance: float = 0.05
-    adjacent_visual_sim_thresh: float = 0.5
-    min_detection_rate: float = 0.3
+    adjacent_visual_sim_thresh: float = 0.9
+    min_detection_rate: float = 0.1
 
 
 @dataclass(eq=False)
@@ -225,13 +225,12 @@ def match_similarities(
 
 def add_processed(objects: List[ConceptGraphObject], frame: ProcessedFrame, config: ConceptGraphConfig) -> List[ConceptGraphObject]:
     """objects with frame's detections fused in: each matched to its most similar object, merged there or added as a new
-    object, the smaller objects a merged detection mostly covers absorbed into its object, then overlapping objects merged."""
+    object, then overlapping objects merged."""
     if not frame.detections:
         return objects
     objects = list(objects)
     if objects:
-        covered = _match_into_objects(objects, frame.detections, frame.view_tree, config)
-        objects = _absorbed(objects, covered, config.downsample_voxel_size)
+        _match_into_objects(objects, frame.detections, frame.view_tree, config)
     else:
         objects.extend(frame.detections)
     return _merge_overlapping(objects, config)
@@ -239,19 +238,15 @@ def add_processed(objects: List[ConceptGraphObject], frame: ProcessedFrame, conf
 
 def _match_into_objects(
     objects: List[ConceptGraphObject], detections: List[ConceptGraphObject], frame_view_tree: KDTree, config: ConceptGraphConfig,
-) -> List[Tuple[int, int]]:
-    """Merges each detection into its most similar object, or adds it as a new one; the (object, covered part) pairs of
-    the merged detections (_covered_parts)."""
+) -> None:
+    """Merges each detection into its most similar object, or adds it as a new one."""
     similarities = match_similarities(detections, objects, frame_view_tree, config)
-    covered = []
     for detection, detection_similarities in zip(detections, similarities):
         best_object = int(detection_similarities.argmax())
         if detection_similarities[best_object] == 0:
             _add_object(objects, detection, config)
         else:
-            covered += [(best_object, part) for part in _covered_parts(objects, best_object, detection, config)]
             _merge_into(objects, best_object, detection, config)
-    return covered
 
 
 def _add_object(objects: List[ConceptGraphObject], detection: ConceptGraphObject, config: ConceptGraphConfig) -> None:
@@ -281,27 +276,6 @@ def _smaller_nearby(objects: List[ConceptGraphObject], detection: ConceptGraphOb
     return [object_id for object_id in np.flatnonzero(nearby) if object_id != excluded and len(objects[object_id].points) < size]
 
 
-def _covered_parts(objects: List[ConceptGraphObject], object_id: int, detection: ConceptGraphObject, config: ConceptGraphConfig) -> List[int]:
-    """Indices of the objects smaller than objects[object_id] at least absorb_covered_fraction of whose points detection
-    covers: parts that object was split into, while what lies on it is rarely inside its detections' masks."""
-    tree, voxel_size = KDTree(detection.points), config.downsample_voxel_size
-    return [
-        part for part in _smaller_nearby(objects, detection, len(objects[object_id].points), object_id, voxel_size)
-        if within_radius(tree, objects[part].points, voxel_size).mean() >= config.absorb_covered_fraction
-    ]
-
-
-def _absorbed(objects: List[ConceptGraphObject], covered: List[Tuple[int, int]], voxel_size: float) -> List[ConceptGraphObject]:
-    """objects with each (object, part) pair of covered merged, part into object, wherever earlier pairs already moved them."""
-    owner = np.arange(len(objects))
-    for object_id, part in covered:
-        object_id, part = owner[object_id], owner[part]
-        if object_id != part:
-            objects[object_id] = objects[object_id].merged_with(objects[part], voxel_size)
-            owner[owner == part] = object_id
-    return [obj for index, obj in enumerate(objects) if owner[index] == index]
-
-
 def _near_any(points: np.ndarray, trees: List[KDTree], radius: float) -> np.ndarray:
     near = np.zeros(len(points), dtype=bool)
     for tree in trees:
@@ -329,15 +303,23 @@ def _merge_overlapping(objects: List[ConceptGraphObject], config: ConceptGraphCo
     return [obj for obj, keep in zip(objects, kept) if keep]
 
 
+def resolve_steps(objects: List[ConceptGraphObject], voxel_size: float, config: ResolveConfig) -> Iterator[Tuple[str, List[ConceptGraphObject]]]:
+    """(step, the objects it leaves) of each of resolve's steps on the fused objects (fused at voxel_size), in order."""
+    kept = [obj for obj in objects if len(obj.points) >= config.obj_min_points and obj.object_num_dets >= config.obj_min_detections]
+    yield "min_detections", kept
+    kept = [_denoised(obj.subset(obj.point_num_dets >= config.min_point_num_dets), voxel_size, config) for obj in kept]
+    yield "denoise", kept
+    kept = _without_shared_points(_large_enough(kept, config), voxel_size)
+    yield "shared_points", kept
+    yield "merge_adjacent", _merge_adjacent(_large_enough(kept, config), voxel_size, config)
+
+
 def resolve(objects: List[ConceptGraphObject], voxel_size: float, config: ResolveConfig) -> Tuple[ResolvedObjects, List[ConceptGraphObject]]:
     """concept-graphs' end-of-run filter of the fused objects (fused at voxel_size), then points in fewer than
     min_point_num_dets detections dropped, each object denoised, shared points kept by the object detected there most
-    often and the adjacent parts of a single object merged: (the resolved objects, every one of class UNCLASSIFIED, the
-    fused object each resolved object id indexes)."""
-    kept = [obj for obj in objects if len(obj.points) >= config.obj_min_points and obj.object_num_dets >= config.obj_min_detections]
-    kept = [_denoised(obj.subset(obj.point_num_dets >= config.min_point_num_dets), voxel_size, config) for obj in kept]
-    kept = _without_shared_points(_large_enough(kept, config), voxel_size)
-    sources = _merge_adjacent(_large_enough(kept, config), voxel_size, config)
+    often and the adjacent parts of a single object merged (resolve_steps): (the resolved objects, every one of class
+    UNCLASSIFIED, the fused object each resolved object id indexes)."""
+    *_, (_, sources) = resolve_steps(objects, voxel_size, config)
     return _resolved(sources, voxel_size), sources
 
 

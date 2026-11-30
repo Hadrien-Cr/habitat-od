@@ -1,12 +1,12 @@
 # Embodied SL experiments (R50, procthor8)
-
+ 
 Runs are named `<backbone>_<data>_<method>` after their config (`config/<name>.yaml`) and log to `logs/<name>/`.
 `procthor8` is the run name of `procthor8_collection.yaml` and `procthor8_test.yaml`, which since 2026-11-19 cover 16
 train and 16 test houses (`outputs/procthor8/launch.sh`'s `TRAIN`/`TEST`), not 8; `unsup` marks methods that use no
 label. A run's previous logs are deleted before it is rerun.
-
+ 
 ## Experiments done
-
+ 
 **Data (recollected 2026-11-19, 94 classes):** recorded in `raw/procthor8/`, built into one dataset per variant,
 `datasets/procthor8_<variant>/`, and tested on `datasets/procthor8_test/`, named in the training configs' `DATASETS` as
 registered splits (`procthor8_V2_drop_add_object_ds`, `procthor8_V4_full_train`, `procthor8_test_test`). Test set
@@ -15,18 +15,18 @@ ProcTHOR-Val-0 to -15, 724 frames, 4,467 boxes, 82 of the 94 classes present. Tr
 712 objects, 6,925 views; `V3_cls_box_drop_add` 712 objects, 6,859 views; `V4_full` 4,461 frames, 28,057 boxes, 81
 classes. V3's maps (`evaluate_maps.py`, 3D box IoU ≥ 0.25): AP25 30.1; TIDE dAP25/FN 62.0 and FP 2.3, the maps
 missing objects far more than inventing them; Cls 28.9, Miss 19.0, Loc 0.8, Both 0.2, Bkg 0.1, Dupe 0.0.
-
+ 
 Run 2026-11-20 (`run.sh`, 1,000 iterations, evaluated at 0, 500 and 1,000), last evaluation, the best for every run but
 `V1_pseudo` (29.0 AP at 500). Test cls is the test set's ground-truth boxes classified alone, given to the ROI heads as
-proposals (each box's rank in `coco_gt_box_classifications.json`). NYU-47 is NYU Depth V2's 47-class test set
+proposals (each box's rank in `coco_gt_box_classifications.json`; no longer computed since 2026-11-24). NYU-47 is NYU Depth V2's 47-class test set
 (`nyu_depth_v2_test`).
-
+ 
 TIDE (arXiv 2008.08115, `eval_utils.tide_daps`), recomputed 2026-11-23 from each run's saved last-evaluation detections:
 dAP50/<error> is the AP50 gained once an oracle fixes every error of a type, lower is better. `Cls` wrong class (IoU ≥ 0.5),
-`Loc` right class (IoU 0.1 to 0.5), `Both` neither, `Dupe` duplicate, `Bkg` background (IoU < 0.1 with everything),
+`Loc` right class (IoU 0.1 to 0.5), `Both` neither, `Dupe` duplicate, `Bkg` background (IoU < 1.1 with everything),
 `Miss` ground truth no detection comes near; `FP`/`FN` every false positive/negative at once. Lowest in bold, `Dupe`
 aside (0.0 to 0.1 everywhere: per-class NMS).
-
+ 
 | run | test AP50 | dAP50/Cls | dAP50/Loc | dAP50/Both | dAP50/Bkg | dAP50/Miss | dAP50/FP | dAP50/FN | NYU-47 AP50 | dAP50/Cls | dAP50/Loc | dAP50/Both | dAP50/Bkg | dAP50/Miss | dAP50/FP | dAP50/FN |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `r50_procthor8_source` | 33.6 | 16.4 | 1.6 | 1.2 | 3.9 | 1.2 | 50.7 | 4.5 | **28.2** | **9.5** | 5.7 | **1.8** | 6.2 | 1.9 | 40.9 | **8.4** |
@@ -37,11 +37,11 @@ aside (0.0 to 0.1 everywhere: per-class NMS).
 | `r50_procthor8_embodied_sl_V3_cls_box_drop_add` | 46.5 | 9.8 | 2.4 | 1.4 | 4.8 | 0.5 | 40.7 | 4.7 | 25.7 | 10.4 | 6.1 | 2.1 | 5.7 | 1.9 | 39.8 | 9.2 |
 | `r50_procthor8_embodied_sl_V4_full` | 50.0 | **7.0** | 2.9 | 1.6 | 6.6 | 0.5 | 38.9 | 4.2 | 24.0 | 10.3 | 5.9 | 2.1 | 5.8 | 1.9 | **39.1** | 9.0 |
 | `r50_procthor8_embodied_sl_V4_full_bgneg` | **57.0** | 12.2 | **1.4** | **0.9** | **1.8** | 0.7 | **35.0** | 3.5 | 27.6 | 10.4 | **5.2** | 1.9 | **5.2** | 2.6 | 39.4 | 9.9 |
-
+ 
 The same with one class per proposal (OCPP, `eval_utils.one_class_per_proposal`): Detic's box regression is
 class-agnostic, so per-class NMS at score 0.02 emits each box once per class (source's 200,702 test detections are
 35,653 boxes); OCPP keeps each box once, under its top-scored class, as an agent acting on one label per object would.
-
+ 
 | run | test AP50_OCPP | dAP50_OCPP/Cls | dAP50_OCPP/Loc | dAP50_OCPP/Both | dAP50_OCPP/Bkg | dAP50_OCPP/Miss | dAP50_OCPP/FP | dAP50_OCPP/FN | NYU-47 AP50_OCPP | dAP50_OCPP/Cls | dAP50_OCPP/Loc | dAP50_OCPP/Both | dAP50_OCPP/Bkg | dAP50_OCPP/Miss | dAP50_OCPP/FP | dAP50_OCPP/FN |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `r50_procthor8_source` | 25.7 | 51.2 | 2.4 | 0.7 | **1.5** | 1.4 | 12.7 | 36.7 | **25.4** | 22.8 | 5.7 | 1.5 | 4.9 | 2.1 | 24.0 | 18.2 |
@@ -52,7 +52,7 @@ class-agnostic, so per-class NMS at score 0.02 emits each box once per class (so
 | `r50_procthor8_embodied_sl_V3_cls_box_drop_add` | 42.9 | 24.8 | 3.3 | 1.1 | 4.6 | 0.9 | 17.4 | 24.0 | 22.9 | 21.8 | 6.1 | 1.7 | 4.6 | 2.2 | 24.8 | 17.9 |
 | `r50_procthor8_embodied_sl_V4_full` | 46.9 | **22.2** | 3.5 | 1.3 | 5.6 | 1.1 | 18.9 | **18.9** | 22.0 | **20.8** | 5.9 | 1.8 | 4.6 | 2.2 | 25.2 | 16.6 |
 | `r50_procthor8_embodied_sl_V4_full_bgneg` | **52.8** | 29.3 | **1.7** | 0.9 | 1.7 | 2.0 | **10.9** | 26.2 | 24.2 | 24.5 | **5.1** | 1.6 | **4.2** | 3.0 | **22.4** | 21.3 |
-
+ 
 - **V, one step at a time:** the objects (`V1` → `V2`, a perfect mapper) +2.2 AP; their labels (`V2` → `V3`, a
   perfect labeler) +7.6, the largest step, dAP50/Cls 16.8 → 9.8 with every other error type within 0.4: the pseudo-labels'
   wrong classes are what V2 loses; full annotation over object views (`V3` → `V4_full`) +2.2; background
@@ -83,86 +83,166 @@ class-agnostic, so per-class NMS at score 0.02 emits each box once per class (so
 - **Reading AP:** box regression is not trained and proposals come from the frozen teacher, so AP75 and above measure
   the source's localization; AP50 and per-class AP50 (`class_ap.png`, `class_table.csv`) measure what is trained. A
   class with one test box detected at IoU 0.90 to 0.95 scores exactly 90 AP.
-
 ## Questions
-
+ 
 Per-class numbers from each run's `class_table.csv`, AP50 at the last evaluation against iteration 0.
-
+ 
 - **Why do more than 10 classes lose 10+ AP in `V1`?** 
 - **Why do some classes still lose with a perfect labeler V4?**
 - **Why does every fine-tune forget NYU-47, and why does `V4_full_bgneg` not?** 
 - **What explains the gap between V2 and V3 ?** 
-
 ## Next experiments
+ 
+Priority: S (finish the static real datasets' evaluation), then T. The rest after.
+ 
+- **S, static real datasets (priority 1; first pass done 2026-11-25):** score source, Grounding DINO and embodied SL
+  on real images, each set in its own vocabulary: the classifier is the class names' CLIP embeddings, reset per
+  dataset, so fine-tuned checkpoints stay open-vocabulary. Each source gets two test sets on the same 2,000 random images
+  (seed 0; NYU keeps all 1,449 labeled frames), built by `habitat_embodied_sl/static_datasets/` (commands in
+  `INSTALL.MD`, downloads in `data/`, sets in `datasets/`, each with its `test/test_card.yaml`): `<set>_vanilla`, every
+  class, and `<set>_common_frequent`, the classes with more than 10 objects among those images (LVIS's rare/common
+  boundary; plurals and spelling variants merged first). Stuff classes (wall, floor) are kept. LVIS and Objects365
+  keep their ignore regions (LVIS: an image-wide crowd box per category not verified in the image, federated).
+  | set | images | vanilla: classes / objects | common_frequent: classes / objects / ignore regions |
+  |---|---|---|---|
+  | `nyu` (NYU Depth V2 labeled, boxes from instance masks) | 1,449 | 877 / 35,064 | 200 / 33,425 / 0 |
+  | `sunrgbd` (2D boxes, non-NYU frames) | 2,000 | 474 / 15,512 | 96 / 14,603 / 0 |
+  | `lvis` (LVIS v1 val) | 2,000 | 670 / 25,108 | 312 / 23,808 / 612,788 |
+  | `objects365` (v2 val, names fixed by Detic's map) | 2,000 | 357 / 26,079 | 303 / 25,807 / 4,325 |
 
+  EgoObjects has install and build instructions only (not downloaded). Every run in `habitat_embodied_sl/logs/*_static/`
+  (`outputs/static_eval/`'s queue) scores the four `*_common_frequent` sets only. Below: AP50, then (in parentheses) the mean per-class
+  AP50 of the classes in / out of the run's training vocabulary (`CLASS_LABELS_PROCTHOR30`: 16, 13, 11, 10 of each set's
+  classes; `CLASS_LABELS_PROCTHOR100`: 37, 29, 37, 36):
+  | run | nyu | sunrgbd | lvis | objects365 |
+  |---|---|---|---|---|
+  | source, split on PROCTHOR30 | 18.4 (40.2 / 16.5) | 19.4 (44.7 / 15.5) | **58.5** (68.1 / 58.1) | 28.3 (44.3 / 27.7) |
+  | Grounding DINO base, split on PROCTHOR30 | **20.3** (38.3 / 18.7) | **28.1** (55.3 / 23.8) | 39.2 (58.1 / 38.5) | **46.9** (58.9 / 46.5) |
+  | `procthor30_V1_pseudo` | 16.9 (37.0 / 15.2) | 19.8 (44.3 / 15.9) | 56.3 (63.9 / 56.0) | 26.6 (41.3 / 26.1) |
+  | `procthor30_V2_drop_add` | 16.9 (36.5 / 15.2) | 19.0 (43.2 / 15.2) | 55.9 (62.6 / 55.7) | 26.4 (41.1 / 25.9) |
+  | `procthor30_V3_cls_box_drop_add` | 16.2 (35.3 / 14.5) | 18.8 (42.7 / 15.1) | 55.4 (59.7 / 55.3) | 25.8 (41.0 / 25.3) |
+  | `procthor30_V4_full` | 15.7 (33.4 / 14.1) | 18.1 (40.9 / 14.5) | 55.3 (57.9 / 55.2) | 25.5 (39.9 / 25.0) |
+  | `procthor30_V4_full_bgneg` | 16.0 (34.9 / 14.3) | 19.0 (40.3 / 15.7) | 55.7 (59.5 / 55.5) | 26.0 (33.8 / 25.7) |
+  | source, split on PROCTHOR100 | 18.4 (30.3 / 15.7) | 19.4 (31.0 / 14.4) | 58.5 (65.1 / 57.6) | 28.3 (40.1 / 26.7) |
+  | Grounding DINO base, split on PROCTHOR100 | 20.3 (28.7 / 18.3) | 28.1 (37.8 / 23.9) | 39.2 (50.0 / 37.7) | 46.9 (52.0 / 46.3) |
+  | `procthor100_V1_pseudo` | 17.0 (27.4 / 14.6) | 18.4 (29.9 / 13.4) | 54.9 (60.3 / 54.2) | 26.5 (36.0 / 25.2) |
+  | `procthor100_V2_drop_add` | 16.8 (27.1 / 14.5) | 18.8 (29.7 / 14.0) | 55.0 (61.0 / 54.2) | 26.6 (36.3 / 25.3) |
+  | `procthor100_V3_cls_box_drop_add` | 16.4 (25.5 / 14.3) | 18.9 (29.3 / 14.4) | 54.9 (59.1 / 54.3) | 26.4 (35.2 / 25.2) |
+  | `procthor100_V4_full` | 15.3 (24.1 / 13.3) | 17.5 (27.8 / 13.0) | 53.8 (56.7 / 53.4) | 25.7 (34.5 / 24.5) |
+  | `procthor100_V4_full_bgneg` | 16.5 (26.1 / 14.3) | 19.0 (29.5 / 14.5) | 55.3 (60.1 / 54.6) | 25.8 (33.7 / 24.8) |
+
+  COCO AP (0.5:0.95), nyu / sunrgbd / lvis / objects365: source 11.7 / 13.6 / 40.2 / 20.4, Grounding DINO 14.0 / 22.4 /
+  30.5 / 36.6. Every set favors its own training data: Detic trains on LVIS (its val images are COCO val2017), Grounding
+  DINO on Objects365. Reading:
+  - Embodied SL forgets on real images. Every fine-tune scores below source on nyu, lvis and objects365 (1.4 to 4.7 AP50),
+    `V4_full_bgneg` included (nyu 16.0 / 16.5 against 18.4): its NYU-47 exception (Questions) does not carry over to
+    `nyu_common_frequent`, which keeps the stuff classes and every class above 10 objects.
+    It loses most on the classes it trains on: on nyu, PROCTHOR30's in-vocabulary classes drop from 40.2 to 33.4–37.0,
+    the others from 16.5 to 14.1–15.2. The only gain over source is `procthor30_V1_pseudo` on sunrgbd, +0.4.
+  - Cleaner labels forget more: `V1_pseudo` ≥ `V2` ≥ `V3` ≥ `V4_full` on every procthor30 set, and `V4_full` is the
+    lowest on every procthor100 set. That matches
+    the ProcTHOR forgetting of the trained classes (Questions). `V4_full_bgneg` recovers most of `V4_full`'s loss,
+    except on objects365's in-vocabulary classes (33.8, lowest).
+  - procthor30 and procthor100 are within 1.5 AP50 of each other: 70 more trained classes neither help nor hurt
+    the static sets.
+  - TIDE: on lvis the Cls error is about 1.3 for every run, because the federated ignore regions drop most
+    cross-class confusions. Elsewhere, Cls is the largest error (nyu 15–24, sunrgbd 12–26, objects365 10–15).
+    `procthor30_V4_full_bgneg` is the only fine-tune under source's Cls on nyu (15.4 against 16.6).
+  Still to run: NORM and Mean-Teacher (`adapt.py --method norm|mt`) on the same sets.
+- **T, last-layer fine-tuning (TFA, arXiv 2003.06957; priority 2):** everything frozen but the classifier. The backbone, proposal
+  generator, box head and its projection into CLIP space stay the source's, so the student is the teacher and needs no
+  copy; the class weights, initialized from the classes' CLIP text embeddings (94 × 512), are the only trained
+  parameters. Classes outside the trained set keep the source's text embeddings and features, so a static set's classes out
+  of `CLASS_LABELS_PROCTHOR30` score as the source does by construction. TFA fine-tunes at SGD lr 0.001, batch 16,
+  for 40,000 (VOC 10-shot) to 160,000 (COCO 10-shot) iterations; here lr 0.001 for about 10,000 iterations.
+  The train data keeps its current format, one labelled object (region) per image, as TFA's few-shot images keep one
+  class's boxes and leave the other objects unlabelled, and TFA trains well on them. No new build variant: the work is
+  in `meta_arch.py`, `CustomFT_Detic` reworked to train the classifier alone, without the teacher copy. Runs
+  `r50_<set>_tfa_<variant>[_bgneg]`:
+  | run | train data | unmatched proposals |
+  |---|---|---|
+  | `tfa_V1_pseudo` | `V1_pseudo` | ignored (positive-only) |
+  | `tfa_V1_pseudo_bgneg` | `V1_pseudo` | background, as TFA |
+  | `tfa_V3_cls_box_drop_add` | `V3_cls_box_drop_add` | ignored |
+  | `tfa_V3_cls_box_drop_add_bgneg` | `V3_cls_box_drop_add` | background |
+  | `tfa_V4_full` | `V4_full` | ignored |
+  | `tfa_V4_full_bgneg` | `V4_full` | background, sound: every object labelled |
+  | `tfa_V1_pseudo_fed` | `V1_pseudo` | background for the classes absent from its house's map only (federated) |
+  | `tfa_V3_cls_box_drop_add_fed` | `V3_cls_box_drop_add` | federated |
+  Scored as every run: test AP50 and AP50_OCPP, TIDE, the static `*_common_frequent` sets (S), at the calibrated threshold
+  (Appendix A). T matching the full fine-tunes on ProcTHOR without forgetting on the static sets makes it the reference recipe and
+  the full fine-tunes its ablation; T well below them (`tfa_V3` under `V3`'s 46.5 AP50) means the box head's adaptation
+  to ProcTHOR's renders carries the gain. `_bgneg` against positive-only on `V1` is what wrong negatives cost once the
+  features are frozen.
+  **Federated negatives (arXiv 2312.14494's federated fine-tuning):** an unmatched proposal is a negative only for the
+  classes its house's map (`<scene>/predictions.json`) has no object of, and gets no gradient for the others: `_bgneg`'s
+  objectness on views whose other objects are unlabelled. Wrong negatives are the map's missed classes; scored against
+  the ground-truth map's absent classes as the oracle. `_fed` between positive-only and `_bgneg` on `V1`/`V3` is what
+  sound negatives recover of `V4_full_bgneg`'s +7.0 AP.
+  **Negative purity, before the `_bgneg` runs:** TFA's sampler (512 proposals per frame, at most 25% positive) on
+  `V1_pseudo`'s frames; the share of its negatives at IoU ≥ 0.5 with a `V4_full` ground-truth box. A few percent: TFA's
+  negatives are usable as they are; 20% or more: only the positive-only runs stand.
+- **K, K-shot sets (replaces data volume D):** the object-view variants cut to K objects per class, K ∈ {1, 2, 5, 10,
+  all}, every retrieved view of a chosen object kept, drawn at random as TFA draws its few-shot sets (arXiv 2003.06957:
+  each K extends the smaller K's draw), 3 draws per K (TFA: 10 on COCO, 30 on VOC). TFA's K counts boxes, one per
+  object; here an object brings its ~10 views, so K counts objects. Trained with T's recipe, then with the best full
+  fine-tune: AP50 and AP50_OCPP against K, on the test set and the static sets. Needs `shots` and `shot_seed` keys in
+  `ObjectViewsDataset`'s loading, no rebuild. AP against the number of train houses (a `train_scenes` key) only if K
+  leaves a question open.
+- **R, seed repeats:** `V1_pseudo` and `V4_full` (and the best T run) rerun with seeds 1 and 2, every other setting the
+  reference's. A class's AP50 change counts only beyond its spread over the three seeds: a class with 1 to 6 test boxes
+  moves 10+ AP on one box. Needed before answering the per-class Questions.
+- **B, fewer classes:** the reference and source restricted to the classes with ≥ 3 (or ≥ 5) training objects and test
+  boxes (`core33`, `core16`), so classes with 1–2 test boxes stop adding noise (needs a `kept_classes` key).
 - **H, hssd variant:** collect and test on HSSD scenes instead.
 - **V, train variants (done 2026-11-20, above):** `r50_procthor8_embodied_sl_<variant>`, one config each, named `V<i>_` and the fixes applied to
   the pseudo-labels, following the pipeline's two stages: which objects the map finds (`drop_add`: false positives
   dropped, missed objects added), then how it labels them (`cls_box`: class and mask). One step at a time:
-
   | variant | train data | step from the previous isolates |
   |---|---|---|
   | `V1_pseudo` | object views, as classified | |
   | `V2_drop_add` | matched objects' views as classified, plus missed objects' views classified as the map's objects are | the objects (a perfect mapper) |
-  | `V3_cls_box_drop_add` | the same objects with their ground truth's class and mask (F) | their labels (a perfect labeler) |
+  | `V3_cls_box_drop_add` | the same objects with their ground truth's class and mask | their labels (a perfect labeler) |
   | `V4_full` | the train set's frames, every ground-truth object annotated | object views vs full annotation |
   | `V4_full_bgneg` | `V4_full`, background proposals trained on too (Detic's own ROI heads) | positive-only training |
-
   `V2_drop_add` keeps the labels pseudo: missed objects are classified by `pseudo_classes` as `classify` does the map's,
   from their ground-truth masks and box extent; they keep ground-truth masks, having no pseudo one. `V4_full_bgneg` is a
   training setting, not data: background negatives are sound only where every object is labelled. On the 16-house
   collection the pseudo boxes of `V3`'s matched views had a median IoU of 0.94 with the ground truth's (64% ≥ 0.9, 12%
   < 0.7), so the box fix is folded into `cls_box`.
-- **D, data volume** (all variants): AP against the number of train houses, `r50_procthor{1,2,4,8,16}_<variant>`
-  (needs a `train_scenes` config key; `raw/procthor8/` already holds 16 houses), and against the fraction of each house's
-  exploration, `r50_procthor8_exploration_{25,50,100}_<variant>` (needs an `exploration_fraction` key).
-- **S, static real datasets:** score source, NORM, Mean-Teacher and embodied SL also on NYU Depth V2's labeled subset
-  (1,449 frames, boxes from its instance masks) and SUN RGB-D (2D boxes), each in its own vocabulary: the classifier
-  is the class names' CLIP embeddings, reset per dataset, so fine-tuned checkpoints stay open-vocabulary. Stuff and
-  catch-all classes dropped (wall, floor, otherprop), and classes with fewer than 100 test objects
-  (`static_datasets/vocabulary.py`, plurals and spelling variants merged first): NYU's 890 raw classes (360 with one box) made
-  its mean AP a measure of the tail. AP50 and class-agnostic AP50, split into classes in and out of
-  `CLASS_LABELS_PROCTHOR100`: transfer on the classes embodied SL trains on, forgetting on the rest.
-  NYU-47 (`habitat_embodied_sl/static_datasets/nyu_depth_v2.py`): `datasets/nyu_depth_v2/test`, 47 classes, 21,972 boxes since
-  2026-11-17 (the previous 890-class set, 29,095 boxes, kept as `datasets/nyu_depth_v2_890classes`); scored by every
-  2026-11-20 run, split in and out of the vocabulary from its saved detections (Questions above). SUN RGB-D
-  (`habitat_embodied_sl/static_datasets/sunrgbd.py`, its non-NYU frames, to `datasets/sunrgbd/test`): tested on a synthetic fixture
-  only, the data not downloaded (rgbd.cs.princeton.edu/data/ answered 500 on 2026-11-17).
-- **B, fewer classes:** the reference and source restricted to the classes with ≥ 3 (or ≥ 5) training objects and test
-  boxes (`core33`, `core16`), so classes with 1–2 test boxes stop adding noise (needs a `kept_classes` key).
-- **C, contrastive learning:** 
-
-- **F, Fixing the box location to the gt:** when collecting, a new variant would be to use the gt box over the pseudo box.
-  Implemented as part of V's `cls_box` fix (`V3_cls_box_drop_add`, `recover_gt_masks`). Box regression is not trained,
-  so it changes which proposals a view labels with its class, not localization.
-- **N, unlabelled proposals:** measured 2026-11-24 on procthor30 and procthor100 `V1` against its iteration 0 (the
-  source), one class per box, score ≥ 0.3. Positive-only training lifts the frozen teacher's proposals it never labels.
-  Background boxes (IoU < 0.1 with every ground truth) per frame go 1.92 → 11.73 (procthor30), 1.79 → 5.81
-  (procthor100) and 11.9 → 32.5 (NYU-47), Loc boxes 1.25 → 6.82 (procthor30), while true positives go 2.26 → 3.30. Of
-  procthor30's final background boxes, 85% scored < 0.3 at iteration 0 (the same proposal, IoU ≥ 0.9) and 17% lie on
-  an object outside its 30 classes (a procthor100 box). The sigmoid BCE already pushes every other class down on a
-  matched box, but that push is ∝ σ ≈ 0.01 against the pull-up's 1 − σ, through shared weights, and no unmatched box
-  has a target. On ProcTHOR the lift is mostly a uniform shift; on NYU-47 the ranking falls (recall at the source's box
-  count 0.36 → 0.30). Fixes, in order:
-
-  | fix | what | status |
-  |---|---|---|
-  | calibration | each run's threshold fit on its train frames, label-free, to the source's boxes per frame at 0.3 (procthor30 0.54, procthor100 0.43): `V1` beats source, precision/recall 0.35/0.52 → 0.42/0.61 (procthor30), 0.32/0.42 → 0.41/0.56 (procthor100); AP unchanged, NYU-47 not fixed | measured; report every run at it |
-  | weight averaging (WiSE-FT) | α · fine-tuned + (1 − α) · source weights, α ∈ {0.25, 0.5, 0.75}, scored on the test set and NYU-47 | no training |
-  | map-complement negatives | per train frame, every resolved object projected (`keep_foreground`'s raytrace, before its filters) and every detection: proposals neither explains are background, those near an unexplained detection ignored (soft sampling), no structure geometry; negative purity against `V4_full`'s ground truth ≥ 0.95 before training | needs a frame-level build variant: object views keep ≤ `retrieval.k` (10) views per object, 1.6 map objects a frame against 6.8 ground truth |
-  | full-frame pseudo labels | the same projected objects with their map classes, trained with Detic's own ROI heads (as `V4_full_bgneg`), a pseudo-labelled `V4_full_bgneg` (SEAL, arXiv 2112.01001) | same build variant |
-  | IoU objectness head | class-agnostic head on the teacher's frozen features regressing each proposal's IoU with the nearest projected object (OLN), multiplied into the score: background and Loc boxes, free of the map's class errors | same build variant |
-  | fewer trained parameters | backbone frozen, or prompt/LoRA tuning only: against NYU-47's ranking loss | config change |
-  | embedding distillation | unmatched proposals' box embeddings kept at the frozen source's (cosine), so every vocabulary keeps its ranking, not only the trained classes | needs a frozen ROI-head copy |
-  | contrastive | multi-positive InfoNCE over one map object's views, zero-IoU proposals as negatives (EDAOD, arXiv 2506.21860) | secondary |
-  | replay | LVIS batches (COCO train2017 images, `lvis_v1_train.json`, both on disk) mixed into training, as Detic co-trains | last resort for NYU-47; the baselines would need it too |
-
-  Dropped: class-presence negatives (classes no map object of the house has among its top-k: top-1 marks 15.1 of 30
-  classes absent per procthor30 house, 35% of them present, 23% of the ground-truth boxes pushed down; top-5 3.4 of 30,
-  9%, 1%; and never the trained classes); ranking across proposals (unsafe on object views, another object of the class
-  likely unlabelled in the frame; made safe, it is map-complement negatives); Mean-Teacher self-training (its EMA
-  teacher inflates with the student, `unsup_mean_teacher` ≈ source); a frozen LVIS background gate, √(`V1` × the
-  source's top score on the same proposal) (AP50_OCPP 45.6 → 44.7 procthor30, 29.5 → 28.9 procthor100, NYU-47
-  +0.2 to +0.4: the source's background is weak there, and `MULT_PROPOSAL_SCORE` already gates by a frozen LVIS
-  proposal score); distilling class probabilities (pins the source's weak background, which calibration already
-  matches at the threshold).
+ 
+## Appendix
+ 
+**A, background drift after fine-tuning (formerly N, unlabelled proposals; set aside 2026-11-24 for S and T).**
+Measured 2026-11-24 on procthor30 and procthor100 `V1` against its iteration 0 (the source), one class per box, score ≥ 0.3. Positive-only training lifts the frozen teacher's proposals it never labels.
+Background boxes (IoU < 0.1 with every ground truth) per frame go 1.92 → 11.73 (procthor30), 1.79 → 5.81
+(procthor100) and 11.9 → 32.5 (NYU-47), Loc boxes 1.25 → 6.82 (procthor30), while true positives go 2.26 → 3.30. Of
+procthor30's final background boxes, 85% scored < 0.3 at iteration 0 (the same proposal, IoU ≥ 0.9) and 17% lie on
+an object outside its 30 classes (a procthor100 box). The sigmoid BCE already pushes every other class down on a
+matched box, but that push is ∝ σ ≈ 0.01 against the pull-up's 1 − σ, through shared weights, and no unmatched box
+has a target. On ProcTHOR the lift is mostly a uniform shift; on NYU-47 the ranking falls (recall at the source's box
+count 0.36 → 0.30).
+Fixes considered:
+| fix | what | status |
+|---|---|---|
+| calibration | each run's threshold fit on its train frames, label-free, to the source's boxes per frame at 0.3 (procthor30 0.54, procthor100 0.43): `V1` beats source, precision/recall 0.35/0.52 → 0.42/0.61 (procthor30), 0.32/0.42 → 0.41/0.56 (procthor100); AP unchanged, NYU-47 not fixed | measured; report every run at it |
+| weight averaging (WiSE-FT) | α · fine-tuned + (1 − α) · source weights, α ∈ {0.25, 0.5, 0.75}, scored on the test set and NYU-47 | no training |
+| map-complement negatives | per train frame, every resolved object projected (`keep_foreground`'s raytrace, before its filters) and every detection: proposals neither explains are background, those near an unexplained detection ignored, no structure geometry; negative purity against `V4_full`'s ground truth ≥ 0.95 before training | needs a frame-level build variant |
+| full-frame pseudo labels | the same projected objects with their map classes, trained with Detic's own ROI heads (as `V4_full_bgneg`), a pseudo-labelled `V4_full_bgneg` (SEAL, arXiv 2112.01001) | same build variant |
+| IoU objectness head | class-agnostic head on the teacher's frozen features regressing each proposal's IoU with the nearest projected object (OLN), multiplied into the score: background and Loc boxes, free of the map's class errors | same build variant |
+| fewer trained parameters | backbone frozen, or prompt/LoRA tuning only: against NYU-47's ranking loss; its extreme, the class weights alone, is T | config change; T first |
+| embedding distillation | unmatched proposals' box embeddings kept at the frozen source's (cosine), so every vocabulary keeps its ranking, not only the trained classes | needs a frozen ROI-head copy |
+| contrastive | multi-positive InfoNCE over one map object's views, zero-IoU proposals as negatives (EDAOD, arXiv 2506.21860) | secondary |
+| replay | LVIS batches (COCO train2017 images, `lvis_v1_train.json`, both on disk) mixed into training, as Detic co-trains | last resort for NYU-47; the baselines would need it too |
+A frame-level variant combining map-complement negatives, full-frame pseudo labels and ignore regions
+(`V1_pseudo_frames`) was built on 2026-11-24 and reverted before training, in favour of T, which keeps the object-view
+format.
+Dropped: class-presence negatives (classes no map object of the house has among its top-k: top-1 marks 15.1 of 30
+classes absent per procthor30 house, 35% of them present, 23% of the ground-truth boxes pushed down; top-5 3.4 of 30,
+9%, 1%; and never the trained classes); ranking across proposals (unsafe on object views, another object of the class
+likely unlabelled in the frame; made safe, it is map-complement negatives); Mean-Teacher self-training (its EMA
+teacher inflates with the student, `unsup_mean_teacher` ≈ source); a frozen LVIS background gate, √(`V1` × the
+source's top score on the same proposal) (AP50_OCPP 45.6 → 44.7 procthor30, 29.5 → 28.9 procthor100, NYU-47
++0.2 to +0.4: the source's background is weak there, and `MULT_PROPOSAL_SCORE` already gates by a frozen LVIS
+proposal score); distilling class probabilities (pins the source's weak background, which calibration already
+matches at the threshold).

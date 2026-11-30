@@ -24,6 +24,7 @@ BASE_DIR = os.environ.get("BASE_DIR")
 assert BASE_DIR is not None, "BASE_DIR environment variable must be set to the repo root"
 
 PROCTHOR_ROOT = os.path.join(str(HABITAT_DATA), "scene_datasets", "ai2thor-hab", "ai2thor-hab")
+HSSD_OBJECTS_CSV = os.path.join(str(HABITAT_DATA), "scene_datasets", "hssd-hab", "semantics", "objects.csv")
 HSSD400_SIZES_PATH = os.path.join(str(BASE_DIR), "common", "env_utils", "hssd400_sizes.csv")
 PROCTHOR100_SIZES_PATH = os.path.join(str(BASE_DIR), "common", "env_utils", "procthor100_sizes.csv")
 HSSD400_SCENE_CLASSES_PATH = os.path.join(str(BASE_DIR), "common", "env_utils", "hssd400_scene_classes.csv")
@@ -48,12 +49,16 @@ def object_world_mesh(obj) -> Optional[trimesh.Trimesh]:
     return mesh
 
 
-def colored_box_asset(path: str, color: tuple) -> str:
-    """Exports a unit cube of the flat (r, g, b) color as a .glb at path, returned; a mesh asset, since primitives ignore force_flat_shading."""
-    mesh = trimesh.creation.box(extents=(1.0, 1.0, 1.0))
+def colored_mesh_asset(path: str, mesh: trimesh.Trimesh, color: tuple) -> str:
+    """Exports mesh in the flat (r, g, b) color as a .glb at path, returned; a mesh asset, since primitives ignore force_flat_shading."""
     mesh.visual = trimesh.visual.TextureVisuals(material=trimesh.visual.material.PBRMaterial(baseColorFactor=[*color, 255]))
     mesh.export(path)
     return path
+
+
+def colored_box_asset(path: str, color: tuple) -> str:
+    """colored_mesh_asset of a unit cube."""
+    return colored_mesh_asset(path, trimesh.creation.box(extents=(1.0, 1.0, 1.0)), color)
 
 
 def objects_world_mesh(objects) -> trimesh.Trimesh:
@@ -207,15 +212,31 @@ def annotated_object_meshes(sim: habitat_sim.Simulator, annotation: ObjectAnnota
 
 
 @lru_cache(maxsize=None)
+def template_main_categories() -> dict[str, str]:
+    """{HSSD object template id: its semantics/objects.csv main_category}, HSSD80's classes."""
+    objects = pd.read_csv(HSSD_OBJECTS_CSV, usecols=["id", "main_category"]).dropna()
+    return dict(zip(objects["id"], objects["main_category"]))
+
+
+def _hssd_target_class(vocab_name: str, obj_name: str, hssd400_class: str) -> str:
+    """obj_name's class in vocab_name: its HSSD400 class, else its HSSD400 class's mapping into vocab_name, which for
+    HSSD80 only stands in for objects without a main_category of their own."""
+    if vocab_name == "HSSD400":
+        return hssd400_class
+    mapped = HSSD400_TO_VOCAB[vocab_name][hssd400_class]
+    return template_main_categories().get(obj_name, mapped) if vocab_name == "HSSD80" else mapped
+
+
+@lru_cache(maxsize=None)
 def _load_hssd_vocab(vocab_name: str) -> tuple[list[str], dict[str, str], dict[str, str]]:
-    """HSSD-HAB has no native per-object category scheme, so every object's handle has to be
-    cross-vocab mapped by hand: hssd_obj_semantics_condensed.csv maps object name -> HSSD400
-    class, HSSD400_TO_VOCAB (vocab_constants.py) then maps that into vocab_name. Static and
+    """HSSD-HAB's per-object categories: hssd_obj_semantics_condensed.csv maps object name -> HSSD400
+    class, HSSD400_TO_VOCAB (vocab_constants.py) then maps that into vocab_name, except for HSSD80, read
+    per object from semantics/objects.csv's main_category (template_main_categories) where it has one. Static and
     scene-independent, so cached per vocab_name - setup_semantic_labels() below reruns on
     every episode reset/scene change, and re-parsing this CSV on every one would be wasteful.
     Returns (classes, target_vocab_object_annotations, hssd400_object_annotations):
     target_vocab_object_annotations is object_name -> vocab_name class name, excluding objects
-    whose HSSD400 class has no mapping into vocab_name ("unknown"); hssd400_object_annotations
+    without a class in vocab_name ("unknown"); hssd400_object_annotations
     is object_name -> HSSD400 class for every object including "unknown" ones, used only as
     get_objects_info's fallback label for objects target_vocab_object_annotations excludes."""
     if vocab_name not in VOCABULARIES:
@@ -236,11 +257,7 @@ def _load_hssd_vocab(vocab_name: str) -> tuple[list[str], dict[str, str], dict[s
         assert hssd400_class in CLASS_LABELS_HSSD400, (hssd400_class, s)
         hssd400_object_annotations[str(obj_name)] = hssd400_class
 
-        if vocab_name == "HSSD400":
-            target_class = hssd400_class
-        else:
-            target_class = HSSD400_TO_VOCAB[vocab_name][hssd400_class]
-
+        target_class = _hssd_target_class(vocab_name, str(obj_name), hssd400_class)
         if target_class != "unknown":
             target_vocab_object_annotations[str(obj_name)] = target_class
 

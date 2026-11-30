@@ -1,11 +1,11 @@
 """LVIS v1 val (common/vision/detic.py's register_lvis_v1, under Detic's datasets/) as a static COCO test set of
-detection_sources.py: its classes CLIP-matched to --vocab (lvis_class_mosaic.py draws them on LVIS train), each object
+detection_sources.py: each object
 written as its polygons' mask. LVIS is federated, so each category unverified on an image gets an ignored whole-image
 iscrowd box there (detection_sources.py's federated).
 
-Usage (every val image showing a matched class; --max-images for a subset):
-  BASE_DIR=$(pwd) PYTHONPATH=. python habitat_embodied_sl/static_datasets/lvis_val.py datasets/lvis_val --vocab "trash can" sofa \
-      --sim-word-thresh 0.9
+Usage (vanilla: every class; common_frequent: those with more than 10 objects, each among 2,000 random images):
+  BASE_DIR=$(pwd) PYTHONPATH=. python habitat_embodied_sl/static_datasets/lvis_val.py datasets/lvis_vanilla --min-occurrences 1
+  BASE_DIR=$(pwd) PYTHONPATH=. python habitat_embodied_sl/static_datasets/lvis_val.py datasets/lvis_common_frequent
 """
 import numpy as np
 import torch
@@ -13,7 +13,8 @@ from detectron2.data import DatasetCatalog  # type: ignore
 from detectron2.structures import Instances, polygons_to_bitmask  # type: ignore
 
 from common.vision.detic import LVIS, register_lvis_v1
-from habitat_embodied_sl.static_datasets.detection_sources import Source, federated, source_parser, write_test_set
+from habitat_embodied_sl.static_datasets import test_set_parser
+from habitat_embodied_sl.static_datasets.detection_sources import Source, federated, write_test_set
 
 
 def polygon_instances(record: dict, image_size: tuple, class_ids: dict) -> Instances:
@@ -38,5 +39,5 @@ def lvis_val_records() -> list:
 
 
 if __name__ == "__main__":
-    args = source_parser(__doc__).parse_args()
+    args = test_set_parser(__doc__).parse_args()
     print(f"Wrote {write_test_set(Source(LVIS, lvis_val_records(), federated(polygon_instances)), args)}")

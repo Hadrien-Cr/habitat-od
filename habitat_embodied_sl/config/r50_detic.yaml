@@ -4,7 +4,7 @@
 # common/env_utils/dataset_registry.py's splits: scored on procthor8's test set, its train frames and NYU Depth V2.
 _BASE_: "../../common/vision/config/BoxSup-C2_L_CLIP_R5021k_640b64_4x.yaml"
 DATASETS:
-  TEST: ("procthor8_test_test", "procthor8_V4_full_train", "nyu_depth_v2_test")
+  TEST: ("procthor8_test_test", "procthor8_V4_full_train", "nyu_common_frequent_test")
 MODEL:
   META_ARCHITECTURE: "CustomFT_Detic"
   MASK_ON: False  # boxes only: evaluation is bbox AP, and pasting every detection's mask costs time and disk

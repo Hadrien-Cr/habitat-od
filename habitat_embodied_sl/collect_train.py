@@ -29,7 +29,7 @@ import argparse
 import shutil
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import List
+from typing import List, Tuple
 
 import numpy as np
 from habitat.tasks.nav.nav import TopDownMap
@@ -46,7 +46,7 @@ from common.utils.concept_graph import ConceptGraphConfig, ConceptGraphObject, a
 from common.utils.eval_utils import GroundTruthObjects, ground_truth_dataset, save_ground_truth_ply
 from common.utils.ground_truth_recovery import GroundTruthView, encoded_views, ground_truth_frame, views_by_frame
 from common.utils.image_memory import Frame
-from common.utils.plot_utils import PNG_COMPRESS_LEVEL
+from common.utils.plot_utils import PNG_COMPRESS_LEVEL, plot_unlabeled_pred
 from common.utils.pose_utils import sensor_pose_matrix
 from common.utils.projection_utils import DepthCamera, nearest_resized
 from common.utils.raw_scene import (
@@ -117,9 +117,11 @@ def explore(env: ExplorationEnv, mapper: SceneMapper, obs: dict, steps: int, gro
 
 def save_step_mosaics(raw_dir: Path, raw: RawScene, style: SegmentationStyle) -> None:
     """raw_dir's predictions_mosaic.jpg and ground_truth_mosaic.jpg (save_steps_mosaic): every recorded step's detections
-    (load_detections) and ground truth drawn on its rgb, tile for tile."""
+    (load_detections), without labels, and ground truth drawn on its rgb, tile for tile."""
     frame_views, frames = views_by_frame(raw.ground_truth_views), sorted(raw.frames.items())
-    prediction_tiles = [segmentation_tile(frame.rgb, load_detections(raw_dir, frame_id), style, f"step{frame_id:04d}") for frame_id, frame in frames]
+    prediction_tiles = [
+        (f"step{frame_id:04d}", np.array(plot_unlabeled_pred(frame.rgb.copy(), load_detections(raw_dir, frame_id)))) for frame_id, frame in frames
+    ]
     ground_truth_tiles = [
         segmentation_tile(frame.rgb, ground_truth_frame(frame_views[frame_id], frame.rgb.shape[:2]), style, f"step{frame_id:04d}") for frame_id, frame in frames
     ]
@@ -127,9 +129,8 @@ def save_step_mosaics(raw_dir: Path, raw: RawScene, style: SegmentationStyle) ->
     save_steps_mosaic(ground_truth_tiles, raw_dir / "ground_truth_mosaic.jpg")
 
 
-def map_scene(scene: str, cfg: DictConfig, detector: Detector) -> None:
-    """Records the scene's exploration raw under raw_scene_dir, its annotated objects those of detector's classes, with
-    the last step's 3-tile snapshot and, read back from the record, its step mosaics, fusing with cfg's fusion settings."""
+def start_mapping(scene: str, cfg: DictConfig, detector: Detector) -> Tuple[ExplorationEnv, SceneMapper, dict]:
+    """The scene's env, reset, its SceneMapper recording under raw_scene_dir with cfg's fusion settings, and the first observation."""
     env, habitat_cfg = build_env(scene, cfg.seed, cfg.collection.steps_per_scene, cfg.object_params, cfg.input_image_size)
     raw_dir, fusion = raw_scene_dir(cfg, scene), ConceptGraphConfig(**cfg.fusion)
     agent = build_agent(
@@ -141,31 +142,49 @@ def map_scene(scene: str, cfg: DictConfig, detector: Detector) -> None:
     depth_cfg = habitat_cfg.habitat.simulator.agents.main_agent.sim_sensors.depth_sensor
     camera = DepthCamera(depth_cfg.hfov, depth_cfg.min_depth, depth_cfg.max_depth)
     vocabulary = resolve_classes(cfg.object_params.env_name, cfg.object_params.vocab_name)
-    mapper = SceneMapper(agent, detector, camera, vocabulary, floor_offset, cfg.lift_image_size, raw_dir, fusion)
+    return env, SceneMapper(agent, detector, camera, vocabulary, floor_offset, cfg.lift_image_size, raw_dir, fusion), obs
+
+
+def save_mapping(scene: str, cfg: DictConfig, env: ExplorationEnv, mapper: SceneMapper, gt_meshes: list) -> None:
+    """Closes env and saves mapper's record of the scene, its annotated objects gt_meshes, then its step mosaics read back from it."""
+    agent, classes = mapper.agent, mapper.detector.classes
+    grid = MapGrid.of(agent.estimated_map, agent.ref_state)
+    style = SegmentationStyle.of(classes)
+    save_ground_truth_ply(gt_meshes, style.colors, mapper.raw_dir / "ground_truth_point_cloud.ply")
+    raw = RawScene(
+        scene, mapper.camera, mapper.objects, mapper.config, cfg.object_params.min_mesh_visibility_fraction, GroundTruthObjects.from_meshes(gt_meshes),
+        mapper.ground_truth_views, grid, ground_truth_dataset(scene, gt_meshes, grid, env.get_pathfinder(), classes),
+        scene_world_mesh(env.get_sim()),
+    )
+    env.close()
+    save_raw_scene(mapper.raw_dir, raw)
+    save_step_mosaics(mapper.raw_dir, load_raw_scene(mapper.raw_dir), style)
+
+
+def map_scene(scene: str, cfg: DictConfig, detector: Detector) -> None:
+    """Records the scene's exploration raw under raw_scene_dir, its annotated objects those of detector's classes, with
+    the last step's 3-tile snapshot and, read back from the record, its step mosaics, fusing with cfg's fusion settings."""
+    env, mapper, obs = start_mapping(scene, cfg, detector)
     gt_meshes = env.get_gt_meshes(detector.classes)
-    map_config = agent.config.map_config
+    map_config = mapper.agent.config.map_config
     ground_truth = env.gt_map_tracker(map_config.fov_deg, map_config.visibility_dist_m)
     ground_truth.set_object_footprints(gt_meshes)
     stuck = explore(env, mapper, obs, cfg.collection.steps_per_scene, ground_truth)
     if stuck:
         print(f"Warning: agent got stuck in {scene} (no net translation)")
-    grid = MapGrid.of(agent.estimated_map, agent.ref_state)
-    style = SegmentationStyle.of(detector.classes)
-    save_ground_truth_ply(gt_meshes, style.colors, raw_dir / "ground_truth_point_cloud.ply")
-    raw = RawScene(
-        scene, camera, mapper.objects, fusion, cfg.object_params.min_mesh_visibility_fraction, GroundTruthObjects.from_meshes(gt_meshes),
-        mapper.ground_truth_views, grid, ground_truth_dataset(scene, gt_meshes, grid, env.get_pathfinder(), detector.classes),
-        scene_world_mesh(env.get_sim()),
-    )
-    env.close()
-    save_raw_scene(raw_dir, raw)
-    save_step_mosaics(raw_dir, load_raw_scene(raw_dir), style)
+    save_mapping(scene, cfg, env, mapper, gt_meshes)
+
+
+def load_collection_config(path: str) -> DictConfig:
+    """The collection config at path, its fusion section completed with every ConceptGraphConfig default and its kept classes as classes."""
+    cfg = OmegaConf.load(path)
+    cfg.fusion = asdict(ConceptGraphConfig(**cfg.fusion))
+    cfg.classes = kept_classes_from_args(cfg.object_params)  # recorded with the run: its ground truth's class ids index them
+    return cfg
 
 
 def main(args: argparse.Namespace) -> None:
-    cfg = OmegaConf.load(args.config)
-    cfg.fusion = asdict(ConceptGraphConfig(**cfg.fusion))
-    cfg.classes = kept_classes_from_args(cfg.object_params)  # recorded with the run: its ground truth's class ids index them
+    cfg = load_collection_config(args.config)
     raw_dir = raw_scene_dir(cfg, args.scene)
     save_run_config(raw_dir.parent, cfg)
     if is_recorded(raw_dir) and not args.overwrite:

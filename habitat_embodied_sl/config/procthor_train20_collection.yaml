@@ -20,7 +20,7 @@ detector:
   config_file: third_party/Detic/configs/Detic_LCOCOI21k_CLIP_SwinB_896b32_4x_ft4x_max-size.yaml
   checkpoint: third_party/Detic/models/Detic_LCOCOI21k_CLIP_SwinB_896b32_4x_ft4x_max-size.pth
   sam_checkpoint: ${oc.env:HABITAT_DATA}/sam/sam_vit_b_01ec64.pth
-  score_thresh: 0.4  # minimum proposal objectness of a kept detection
+  score_thresh: 0.3  # minimum proposal objectness of a kept detection
   nms_thresh: 0.5
   mask_thresh: 0.5
 

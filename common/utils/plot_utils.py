@@ -401,15 +401,24 @@ def plot_segmentation_pred(rgb: np.ndarray, pred_instances, classes: list[str], 
             color="#{:02x}{:02x}{:02x}".format(*colors[class_id])
         )
 
+    class_colors = [(x/255, y/255, z/255) for class_id in pred_instances.pred_classes.cpu().numpy() for x, y, z in [colors[class_id]]]
+    return _overlaid_predictions(det_visualizer, pred_instances, class_colors)
+
+
+def plot_unlabeled_pred(rgb: np.ndarray, pred_instances) -> Image.Image:
+    """rgb with pred_instances' boxes and masks drawn, without any text, each in its own tab20 color."""
+    instance_colors = [plt.get_cmap("tab20")(index % 20)[:3] for index in range(len(pred_instances))]
+    return _overlaid_predictions(DetVisualizer(rgb, instance_mode=ColorMode.SEGMENTATION), pred_instances, instance_colors)
+
+
+def _overlaid_predictions(det_visualizer: DetVisualizer, pred_instances, assigned_colors: list[tuple[float, float, float]]) -> Image.Image:
     vis_img = det_visualizer.overlay_instances(
         boxes=pred_instances.pred_boxes.tensor.cpu().numpy(),
         masks=pred_instances.pred_masks.cpu().numpy() if pred_instances.has("pred_masks") else None,
         labels=None,
-        assigned_colors=[(x/255, y/255, z/255) for class_id in pred_instances.pred_classes.cpu().numpy() for x, y, z in [colors[class_id]]],
+        assigned_colors=assigned_colors,
     )
-    result = vis_img.get_image()
-    im = Image.fromarray(result)
-    return im
+    return Image.fromarray(vis_img.get_image())
 
 
 def plot_segmentation_gt(rgb: np.ndarray, gt_instances, classes: list[str], colors: list[tuple[float, float, float]], scale: float = 1.0) -> Image.Image:

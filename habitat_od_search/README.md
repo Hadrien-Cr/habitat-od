@@ -68,8 +68,7 @@ used only for scoring, unless an ablation flag (below) is turned on.
      `lift_image_size`, 512) into world points, drop the floor and the wall behind them, then run
      concept-graphs' own per-detection denoising (voxel-downsample at `downsample_voxel_size`, 0.025 m, then
      `main_cluster_mask`'s largest DBSCAN cluster -- `detection_dbscan_eps`/`detection_dbscan_min_points`,
-     0.05 m/5 -- plus any smaller one attached within `dbscan_eps`, 0.1 m, up to
-     `detection_max_attached_fraction`, 0.15, of it) before scattering the score onto the estimated map's own
+     0.05 m/5 -- no smaller one attached, `detection_max_attached_fraction` being 0) before scattering the score onto the estimated map's own
      `goal_score` grid (`EstimatedMap.mark_goal`), kept as each cell's running max (and the 3D point that set
      it). The believed goal (`goal_mask()`) is every cell currently tied at that grid's own peak score, not a
      single frozen point -- so the planner can pick whichever of them is actually reachable. Otherwise (no

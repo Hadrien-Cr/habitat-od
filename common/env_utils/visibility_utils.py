@@ -1,6 +1,7 @@
-import cv2
 import numpy as np
 import quaternion
+
+_VISIBILITY_TILE_FRACTION = 0.01
 
 
 def focal_length_px(width: int, camera_hfov: float) -> float:
@@ -53,10 +54,18 @@ def within_size_ranges(dimensions: np.ndarray, size_ranges: dict[str, tuple[floa
     return all(low <= measures[name] <= high for name, (low, high) in size_ranges.items())
 
 
-def components_bbox_area(mask: np.ndarray) -> int:
-    """Sum of each connected component's own bounding-box area in mask."""
-    _, _, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8))
-    return int(np.sum(stats[1:, cv2.CC_STAT_WIDTH] * stats[1:, cv2.CC_STAT_HEIGHT]))
+def tile_covered_area(mask: np.ndarray) -> int:
+    """Pixels of mask's bounding rectangle inside the square tiles, each _VISIBILITY_TILE_FRACTION of mask's width a side,
+    that mask touches: its area with every part thinner than a tile counted a tile wide, never beyond its extent."""
+    ys, xs = np.nonzero(mask)
+    if not len(ys):
+        return 0
+    tile = max(1, round(_VISIBILITY_TILE_FRACTION * mask.shape[1]))
+    height, width = mask.shape
+    padded = np.pad(mask.astype(bool), ((0, -height % tile), (0, -width % tile)))
+    occupied = padded.reshape(padded.shape[0] // tile, tile, -1, tile).any(axis=(1, 3))
+    covered = np.repeat(np.repeat(occupied, tile, axis=0), tile, axis=1)
+    return int(covered[ys.min():ys.max() + 1, xs.min():xs.max() + 1].sum())
 
 
 def mesh_visibility_fraction(
@@ -80,7 +89,7 @@ def mesh_visibility_fraction(
     face_pixels = face_area * (focal / obj_depth) ** 2
 
     # Compute the fraction of pixels that are visible
-    visible_pixels = components_bbox_area(object_mask)
+    visible_pixels = tile_covered_area(object_mask)
     visibility_fraction = visible_pixels / (face_pixels + 1e-8)
 
     return visibility_fraction

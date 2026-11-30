@@ -141,6 +141,20 @@ CLASS_LABELS_HSSD400 = [
     "wood", "wooden_house", "workout_bike", "workstation", "wreath", "yard",
 ]
 
+CLASS_LABELS_HSSD80 = [
+    "alarm_clock", "animal", "bathtub", "bed", "bench", "bicycle", "blender", "book",
+    "bottle", "bowl", "breadbin", "cabinet", "camera", "candle", "car", "carpet",
+    "ceiling_lamp", "chair", "chest_of_drawers", "clothing", "coffee_maker", "colander",
+    "couch", "counter", "curtain", "cushion", "dishwasher", "door", "drinkware", "earphone",
+    "exercise_bike", "eyeglasses", "filing_cabinet", "fireplace", "floor_lamp", "flower", "fridge",
+    "grandfather_clock", "kettle", "kitchen_scale", "laptop", "mantel_clock", "microwave", "mirror",
+    "mixing_bowl", "mobile_phone", "motorcycle", "oven", "pan", "pathway_light", "person", "phone",
+    "picture", "picture_frame", "plate", "plush_toy", "pot", "potted_plant", "printer", "range_hood",
+    "shelves", "shoes", "shower", "sink", "soap_dispenser", "spicemill", "stand", "stool", "table",
+    "table_lamp", "teapot", "toaster", "toilet", "toiletry", "trashcan", "tray", "treadmill",
+    "tree", "tv", "vase", "wall_clock", "wall_lamp", "wardrobe", "washer_dryer", "window"
+]
+
 CLASS_LABELS_SCANNET200 = [
     "alarm clock", "armchair", "backpack", "bag", "ball", "bar", "basket", 
     "bathroom cabinet", "bathroom counter", "bathroom stall", 
@@ -327,6 +341,7 @@ def generate_mappings(source_vocab: list[str], target_vocab: list[str]):
 
 
 HSSD400_VOCAB_REGISTRY: list[tuple[str, list[str]]] = [
+    ("HSSD80",     CLASS_LABELS_HSSD80),
     ("SCANNET200", CLASS_LABELS_SCANNET200),
     ("NYU40",      CLASS_LABELS_NYU40),
     ("MPCAT40",    CLASS_LABELS_MPCAT40),

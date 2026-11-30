@@ -3,7 +3,8 @@
 Every block runs from the repository root, and none changes directory: `pip`/`git` take paths (`git -C`, `pip install -e <dir>`).
 
 ```bash
-# Environment. All data paths (configs, scripts, tests) resolve through $HABITAT_DATA; put the export in ~/.bashrc.
+# Environment. Simulator data paths (configs, scripts, tests) resolve through $HABITAT_DATA; put the export in ~/.bashrc.
+# The static test sets' downloads go in the repo's data/ instead (Static test sets, below).
 export PYTHONNOUSERSITE=1 BASE_DIR=$(pwd)
 export HABITAT_DATA=<path/to/habitat/data>
 conda env create -n habitat_od -f environment.yml
@@ -60,22 +61,6 @@ wget https://dl.fbaipublicfiles.com/detic/BoxSup-C2_L_CLIP_R5021k_640b64_4x.pth 
 ```
 
 ```bash
-# Objects365 v2 val (Detic's cross-dataset eval split objects365_v2_val; Detic needs no train split): annotations (~270MB) and
-# 44 image patches (~17.5GB, each streamed into val/images/v{1,2}/patch<N>/ without keeping the archive) from the public mirror
-# YOLOv5 also uses. Patches 0-15 are v1, 16-43 v2; Detic's README lists patches up to 49, the mirror has none past 43.
-# Detic's fix_o365_names.py then fixes typos in category names into annotations/zhiyuan_objv2_val_fixname.json.
-o365=third_party/Detic/datasets/objects365
-o365_url="https://dorc.ks3-cn-beijing.ksyun.com/data-set/2020Objects365%E6%95%B0%E6%8D%AE%E9%9B%86/val"
-mkdir -p $o365/annotations $o365/val/images/v1 $o365/val/images/v2
-wget -c $o365_url/zhiyuan_objv2_val.json -P $o365/annotations
-for patch in $(seq 0 43); do
-    version=$([ $patch -lt 16 ] && echo v1 || echo v2)
-    curl -sfL $o365_url/images/$version/patch$patch.tar.gz | tar -xzC $o365/val/images/$version
-done
-(cd third_party/Detic && python tools/fix_o365_names.py)
-```
-
-```bash
 # Test data: habitat-sim's test scenes, and its test_assets (shipped in its repo, not downloadable).
 # Same habitat-sim clone as scripts/gen_gibson_semantics.sh's Datatool build.
 python -m habitat_sim.utils.datasets_download --uids habitat_test_scenes --data-path $HABITAT_DATA
@@ -116,63 +101,84 @@ wget --no-check-certificate https://dl.fbaipublicfiles.com/habitat/mp3d/config_v
 ```
 
 ```bash
-# Download SUN RGB-D (2D/3D box eval, no simulator): images/depth under $HABITAT_DATA/sunrgbd/SUNRGBD,
-# plus the v2 global metadata .mat files (2D+3D box ground truth, per-image Rtilt/K calibration) --
-# read directly with scipy.io.loadmat, no MATLAB extraction step needed. See notebooks/sunrgbd_visualization.ipynb.
-mkdir -p $HABITAT_DATA/sunrgbd
-wget -c https://rgbd.cs.princeton.edu/data/SUNRGBD.zip -P $HABITAT_DATA/sunrgbd
-unzip -q $HABITAT_DATA/sunrgbd/SUNRGBD.zip -d $HABITAT_DATA/sunrgbd && rm $HABITAT_DATA/sunrgbd/SUNRGBD.zip
-wget -c https://rgbd.cs.princeton.edu/data/SUNRGBDMeta2DBB_v2.mat -P $HABITAT_DATA/sunrgbd
-wget -c https://rgbd.cs.princeton.edu/data/SUNRGBDMeta3DBB_v2.mat -P $HABITAT_DATA/sunrgbd
+# Static test sets (no simulator). Each set is downloaded as released into data/<set>/ and built into its COCO test set,
+# datasets/<set>/test/ (registered as <set>_test), both at the repo root and gitignored. The downloads take ~70GB: on a small
+# disk, make data/ a symlink to a larger one first, e.g. ln -s /path/to/large/disk/habitat-od-data data.
+# The habitat_embodied_sl/static_datasets/ builders read data/ (RAW_DATA_DIR); notebooks/<set>_visualization.ipynb inspects each.
+mkdir -p data
 ```
 
 ```bash
-# Download NYU Depth V2 (2D segmentation/instance eval, no simulator): the labeled subset
-# (1449 RGB-D pairs with dense class/instance labels) as a single .mat file --
-# read directly with scipy.io.loadmat, no MATLAB extraction step needed. See notebooks/nyu_depth_v2_visualization.ipynb.
-mkdir -p $HABITAT_DATA/nyu_depth_v2
-wget -c https://horatio.cs.nyu.edu/mit/silberman/nyu_depth_v2/nyu_depth_v2_labeled.mat -P $HABITAT_DATA/nyu_depth_v2
+# NYU Depth V2's labeled subset (1,449 RGB-D frames, dense class and instance labels) as one MATLAB v7.3 .mat (~2.8GB).
+mkdir -p data/nyu_depth_v2
+wget -c https://horatio.cs.nyu.edu/mit/silberman/nyu_depth_v2/nyu_depth_v2_labeled.mat -P data/nyu_depth_v2
 ```
 
 ```bash
-# Download OpenLex3D (open-vocab eval, no simulator) for one Replica scene, office2: tiered ground truth labels
-# (all 23 scenes, 20 MB), Replica's own office_2 (habitat/mesh_semantic.ply's per-face object_id is what the labels
-# index) and NICE-SLAM's office2 RGB-D sequence + poses (the trajectory OpenLex3D's predictions use).
-# Replica ships as one split .tar.gz (~34 GB): it's streamed through and only office_2 (~1.5 GB) is kept.
-# NICE-SLAM's Replica.zip (12.4 GB) holds all 8 scenes; only office2 is unzipped. See notebooks/openlex3d_visualization.ipynb.
-mkdir -p $HABITAT_DATA/openlex3d $HABITAT_DATA/replica/nice_slam
-wget -c http://aisdatasets.cs.uni-freiburg.de/openlex3d/gt_openlex3d.zip -P $HABITAT_DATA/openlex3d
-unzip -q $HABITAT_DATA/openlex3d/gt_openlex3d.zip -d $HABITAT_DATA/openlex3d && rm $HABITAT_DATA/openlex3d/gt_openlex3d.zip
-for p in {a..q}; do curl -sfL https://github.com/facebookresearch/Replica-Dataset/releases/download/v1.0/replica_v1_0.tar.gz.parta$p; done \
-    | unpigz | tar -xC $HABITAT_DATA/replica --wildcards 'office_2/*'
-wget -c https://cvg-data.inf.ethz.ch/nice-slam/data/Replica.zip -P $HABITAT_DATA/replica/nice_slam
-unzip -q $HABITAT_DATA/replica/nice_slam/Replica.zip 'Replica/office2/*' 'Replica/cam_params.json' -d $HABITAT_DATA/replica/nice_slam \
-    && rm $HABITAT_DATA/replica/nice_slam/Replica.zip
+# SUN RGB-D (10,335 RGB-D frames, ~7.9GB): images/depth in data/sunrgbd/SUNRGBD/, plus the v2 global metadata .mat files
+# (2D+3D box ground truth, per-image Rtilt/K calibration), read directly with scipy.io.loadmat.
+mkdir -p data/sunrgbd
+wget -c https://rgbd.cs.princeton.edu/data/SUNRGBD.zip -P data/sunrgbd
+unzip -q data/sunrgbd/SUNRGBD.zip -d data/sunrgbd && rm data/sunrgbd/SUNRGBD.zip
+wget -c https://rgbd.cs.princeton.edu/data/SUNRGBDMeta2DBB_v2.mat -P data/sunrgbd
+wget -c https://rgbd.cs.princeton.edu/data/SUNRGBDMeta3DBB_v2.mat -P data/sunrgbd
 ```
 
 ```bash
-# Download EgoObjects v1.0 (egocentric indoor-object detection eval, no simulator): 114K frames (79K train, 5.7K val,
-# 29.5K test) from 9K+ wearable-camera videos, 368 categories, annotations in LVIS's format (github.com/facebookresearch/EgoObjects).
-# Its files are behind a license form: accept it at https://ai.meta.com/datasets/egoobjects-downloads to get each file's
-# link (they expire), and paste them below. Images ~40GB.
-mkdir -p $HABITAT_DATA/egoobjects/data
-wget -c "<EgoObjectsV1_images.zip link>" -O $HABITAT_DATA/egoobjects/EgoObjectsV1_images.zip
-unzip -q $HABITAT_DATA/egoobjects/EgoObjectsV1_images.zip -d $HABITAT_DATA/egoobjects && rm $HABITAT_DATA/egoobjects/EgoObjectsV1_images.zip
-wget -c "<EgoObjectsV1_unified_train.json link>" -O $HABITAT_DATA/egoobjects/data/EgoObjectsV1_unified_train.json
-wget -c "<EgoObjectsV1_unified_eval.json link>" -O $HABITAT_DATA/egoobjects/data/EgoObjectsV1_unified_eval.json
-wget -c "<EgoObjectsV1_unified_metadata.json link>" -O $HABITAT_DATA/egoobjects/data/EgoObjectsV1_unified_metadata.json
+# Objects365 v2 val (80,000 images, 365 classes, exhaustive boxes): annotations (~270MB) and 44 image patches (~17.5GB, each
+# streamed into val/images/v{1,2}/patch<N>/ without keeping the archive) from the public mirror YOLOv5 also uses. Patches 0-15
+# are v1, 16-43 v2; Detic's README lists patches up to 49, the mirror has none past 43. Detic's fix_o365_names.py then fixes
+# typos in category names into annotations/zhiyuan_objv2_val_fixname.json.
+o365=data/objects365
+o365_url="https://dorc.ks3-cn-beijing.ksyun.com/data-set/2020Objects365%E6%95%B0%E6%8D%AE%E9%9B%86/val"
+mkdir -p $o365/annotations $o365/val/images/v1 $o365/val/images/v2
+wget -c $o365_url/zhiyuan_objv2_val.json -P $o365/annotations
+for patch in $(seq 0 43); do
+    version=$([ $patch -lt 16 ] && echo v1 || echo v2)
+    curl -sfL $o365_url/images/$version/patch$patch.tar.gz | tar -xzC $o365/val/images/$version
+done
+python third_party/Detic/tools/fix_o365_names.py --ann $o365/annotations/zhiyuan_objv2_val.json \
+    --fix_name_map third_party/Detic/datasets/metadata/Objects365_names_fix.csv
+```
+
+```bash
+# EgoObjects v1.0 (github.com/facebookresearch/EgoObjects): 114K frames (79K train, 5.7K val, 29.5K test) from 9K+
+# wearable-camera videos, 368 categories, annotations in LVIS's format. Its files are linked from
+# https://ai.meta.com/datasets/egoobjects-downloads after accepting its license form; the links expire, so paste fresh ones
+# below. Images ~40GB.
+mkdir -p data/egoobjects/data
+wget -c "<EgoObjectsV1_images.zip link>" -O data/egoobjects/EgoObjectsV1_images.zip
+unzip -q data/egoobjects/EgoObjectsV1_images.zip -d data/egoobjects && rm data/egoobjects/EgoObjectsV1_images.zip
+wget -c "<EgoObjectsV1_unified_train.json link>" -O data/egoobjects/data/EgoObjectsV1_unified_train.json
+wget -c "<EgoObjectsV1_unified_eval.json link>" -O data/egoobjects/data/EgoObjectsV1_unified_eval.json
+wget -c "<EgoObjectsV1_unified_metadata.json link>" -O data/egoobjects/data/EgoObjectsV1_unified_metadata.json
+```
+
+```bash
+# Static test sets' builds, from data/ (LVIS val from Detic's datasets/, set up above) into datasets/: each set's 2,000 random
+# images (--max-images, seed 0; NYU's 1,449 frames all), written twice with its classes counted on them
+# (static_datasets/vocabulary.py): <set>_vanilla keeps every class, <set>_common_frequent those with more than 10 objects
+# (LVIS's rare/common boundary). EgoObjects' needs its download above.
+PYTHONPATH=. python habitat_embodied_sl/static_datasets/nyu_depth_v2.py datasets/nyu_vanilla --min-occurrences 1
+PYTHONPATH=. python habitat_embodied_sl/static_datasets/nyu_depth_v2.py datasets/nyu_common_frequent
+PYTHONPATH=. python habitat_embodied_sl/static_datasets/sunrgbd.py datasets/sunrgbd_vanilla --min-occurrences 1
+PYTHONPATH=. python habitat_embodied_sl/static_datasets/sunrgbd.py datasets/sunrgbd_common_frequent
+PYTHONPATH=. python habitat_embodied_sl/static_datasets/lvis_val.py datasets/lvis_vanilla --min-occurrences 1
+PYTHONPATH=. python habitat_embodied_sl/static_datasets/lvis_val.py datasets/lvis_common_frequent
+PYTHONPATH=. python habitat_embodied_sl/static_datasets/objects365.py datasets/objects365_vanilla --min-occurrences 1
+PYTHONPATH=. python habitat_embodied_sl/static_datasets/objects365.py datasets/objects365_common_frequent
+PYTHONPATH=. python habitat_embodied_sl/static_datasets/egoobjects.py datasets/egoobjects_vanilla --min-occurrences 1
+PYTHONPATH=. python habitat_embodied_sl/static_datasets/egoobjects.py datasets/egoobjects_common_frequent
 ```
 
 ```bash
 # Embodied SL datasets and runs (habitat_embodied_sl/README.md). procthor8: record every train scene raw, one collect_train.py
 # call each, build each into every variant's dataset, one build_dataset.py call each listing them, and collect every test scene into
-# the test set, one collect_test.py call each (Running in that README), then pool each dataset's shards. NYU Depth V2's
-# test set is converted from the .mat above.
+# the test set, one collect_test.py call each (Running in that README), then pool each dataset's shards. The static test
+# sets are built above.
 for dataset in procthor8_V1_pseudo procthor8_V2_drop_add procthor8_V3_cls_box_drop_add procthor8_V4_full procthor8_test; do
   PYTHONPATH=. python habitat_embodied_sl/merge.py datasets/$dataset
 done
-PYTHONPATH=. python habitat_embodied_sl/static_datasets/nyu_depth_v2.py datasets/nyu_depth_v2
-PYTHONPATH=. python habitat_embodied_sl/static_datasets/sunrgbd.py datasets/sunrgbd
 # Source, NORM, Mean-Teacher and embodied SL on each train variant, one run per GPU at a time (logs in outputs/procthor8_runs/)
 mkdir -p outputs && GPUS="1 2 3" nohup bash habitat_embodied_sl/run.sh > outputs/run.log 2>&1 &
 ```
