@@ -6,7 +6,7 @@ import json
 import sys
 from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 import habitat_sim
 import matplotlib.pyplot as plt
@@ -45,6 +45,7 @@ _TIDE_ORACLE_FIELDS = {"Cls": ("category_id",), "Loc": ("bbox", "box3d", "area")
 _MAX_HEATMAP_CLASSES = 60  # more is unreadable and can exceed matplotlib's 2^16-pixel figure limit (NYU's 890 classes)
 DISPLAY_SCORE_THRESH = 0.3  # detections kept in logged images and confusion matrices; AP keeps every one
 TIDE_TASKS = ("tide", "tide_OCPP")
+FAILURES_PER_CLASS = 4
 _AP_SUMMARY = ("AP", "AP50", "AP75", "APs", "APm", "APl")
 
 
@@ -692,21 +693,33 @@ def _summarized(coco_eval: COCOeval) -> COCOeval:
     return coco_eval
 
 
-def _ocpp_eval(coco_eval: COCOeval) -> COCOeval:
-    """_summarized COCOeval of coco_eval's detections kept one class per proposal (OCPP), under coco_eval's params."""
+def _loaded_eval(gt_json: Path, predictions_json: Path) -> COCOeval:
+    """Unevaluated bbox COCOeval of predictions_json's COCO detections against gt_json's boxes, its printing silenced."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        ground_truth = COCO(str(gt_json))
+        return COCOeval(ground_truth, ground_truth.loadRes(str(predictions_json)), "bbox")
+
+
+def _ocpp(coco_eval: COCOeval) -> COCOeval:
+    """Unevaluated COCOeval of coco_eval's detections kept one class per proposal (OCPP), under coco_eval's params."""
     with contextlib.redirect_stdout(io.StringIO()):
         detections = coco_eval.cocoGt.loadRes(one_class_per_proposal(coco_eval.cocoDt.dataset["annotations"]))
     ocpp = COCOeval(coco_eval.cocoGt, detections, "bbox")
     ocpp.params = copy.deepcopy(coco_eval.params)
-    return _summarized(ocpp)
+    return ocpp
 
 
-def _tide(coco_eval: COCOeval) -> Dict[str, float]:
-    """tide_daps of coco_eval's detections at IoU 0.5 alone, every area, up to 100 detections an image."""
+def _ap50_eval(coco_eval: COCOeval) -> COCOeval:
+    """Unevaluated COCOeval of coco_eval's detections at IoU 0.5 alone, every area, up to 100 detections an image."""
     ap50_eval = COCOeval(coco_eval.cocoGt, coco_eval.cocoDt, "bbox")
     ap50_eval.params.imgIds, ap50_eval.params.iouThrs = coco_eval.params.imgIds, np.array([0.5])
     ap50_eval.params.areaRng, ap50_eval.params.areaRngLbl, ap50_eval.params.maxDets = [[0, 1e10]], ["all"], [100]
-    return _finite(tide_daps(ap50_eval))
+    return ap50_eval
+
+
+def _tide(coco_eval: COCOeval) -> Dict[str, float]:
+    """tide_daps of coco_eval's _ap50_eval."""
+    return _finite(tide_daps(_ap50_eval(coco_eval)))
 
 
 def _ap_summary(coco_eval: COCOeval) -> Dict[str, float]:
@@ -724,11 +737,9 @@ def score_predictions(gt_json: Path, predictions_json: Path) -> Dict[str, Dict[s
     """predictions_json's COCO detections scored against gt_json's boxes: "AP" (_AP_SUMMARY), "class_AP" (AP50 at IoU 0.5,
     whose stricter thresholds mostly measure box tightness) and "tide" (TIDE's dAP50s), then the same of the detections
     kept one class per proposal as "AP_OCPP", "class_AP_OCPP" and "tide_OCPP"."""
-    with contextlib.redirect_stdout(io.StringIO()):
-        ground_truth = COCO(str(gt_json))
-        coco_eval = _summarized(COCOeval(ground_truth, ground_truth.loadRes(str(predictions_json)), "bbox"))
-    class_names = [category["name"] for category in ground_truth.loadCats(ground_truth.getCatIds())]
-    ocpp = _ocpp_eval(coco_eval)
+    coco_eval = _summarized(_loaded_eval(gt_json, predictions_json))
+    class_names = [category["name"] for category in coco_eval.cocoGt.loadCats(coco_eval.cocoGt.getCatIds())]
+    ocpp = _summarized(_ocpp(coco_eval))
     return {
         "AP": _ap_summary(coco_eval), "class_AP": _class_ap50s(coco_eval, class_names), "tide": _tide(coco_eval),
         "AP_OCPP": _ap_summary(ocpp), "class_AP_OCPP": _class_ap50s(ocpp, class_names), "tide_OCPP": _tide(ocpp),
@@ -755,6 +766,64 @@ def save_detection_plots(tasks: Dict[str, Dict[str, float]], gt_json: Path, pred
     compute_confusion_matrix(predictions_json, gt_json, out_dir / f"confusion_matrix_iter{iteration:05d}.png", score_threshold=DISPLAY_SCORE_THRESH)
     for task in TIDE_TASKS:
         plot_tide_errors(tasks[task], f"{task}, {out_dir.name}, iteration {iteration}", out_dir / f"{task}_iter{iteration:05d}.png")
+
+
+@dataclass(frozen=True)
+class FailureCase:
+    """A detection over DISPLAY_SCORE_THRESH matching no ground truth (kind "FP <its TIDE error>"), with the ground truth
+    its Cls or Loc error targets, or a ground truth no such detection matches (kind "FN <Cls, Loc or Miss>"), with the
+    top-scored such detection whose Cls or Loc error targets it."""
+
+    kind: str
+    detection: Optional[dict]
+    ground_truth: Optional[dict]
+
+
+def _false_positives(coco_eval: COCOeval, errors: TideErrors) -> List[FailureCase]:
+    """FailureCase of each of errors' detections over DISPLAY_SCORE_THRESH."""
+    detections, ground_truth = coco_eval.cocoDt.anns, coco_eval.cocoGt.anns
+    return [
+        FailureCase(f"FP {error}", detections[detection_id], ground_truth.get(target))
+        for detection_id, (error, target) in errors.detections.items() if detections[detection_id]["score"] > DISPLAY_SCORE_THRESH
+    ]
+
+
+def _false_negatives(coco_eval: COCOeval, errors: TideErrors) -> List[FailureCase]:
+    """FailureCase of each unignored ground truth no detection over DISPLAY_SCORE_THRESH matches."""
+    detections, ground_truth = coco_eval.cocoDt.anns, coco_eval.cocoGt.anns
+    confident = {detection_id for detection_id, detection in detections.items() if detection["score"] > DISPLAY_SCORE_THRESH}
+    matched = {match for detection_id, match in _detection_matches(coco_eval).items() if detection_id in confident}
+    targeting = sorted((detections[detection_id]["score"], error, detection_id, target) for detection_id, (error, target) in errors.detections.items())
+    culprits = {
+        target: FailureCase(f"FN {error}", detections[detection_id], ground_truth[target])
+        for _, error, detection_id, target in targeting if detection_id in confident and error in ("Cls", "Loc")
+    }
+    return [culprits.get(target, FailureCase("FN Miss", None, ground_truth[target])) for target in (errors.matched | errors.unmatched) - matched]
+
+
+def _top_per_class(ranked_cases: List[Tuple[int, float, FailureCase]]) -> Dict[int, List[FailureCase]]:
+    """{class id: its FAILURES_PER_CLASS highest-ranked cases} of (class id, rank, case) triples."""
+    ordered = sorted(ranked_cases, key=lambda item: (item[0], -item[1]))
+    return {
+        class_id: [case for _, _, case in group][:FAILURES_PER_CLASS]
+        for class_id, group in itertools.groupby(ordered, key=lambda item: item[0])
+    }
+
+
+def class_failure_cases(gt_json: Path, predictions_json: Path) -> Dict[int, Tuple[List[FailureCase], List[FailureCase]]]:
+    """{category id: (its FAILURES_PER_CLASS top-scored false positives, its FAILURES_PER_CLASS largest false negatives)}
+    of every class with either, predictions_json's detections kept one class per proposal and matched to gt_json's boxes
+    at IoU 0.5."""
+    coco_eval = _ap50_eval(_ocpp(_loaded_eval(gt_json, predictions_json)))
+    with contextlib.redirect_stdout(io.StringIO()):
+        coco_eval.evaluate()
+    errors = tide_errors(coco_eval)
+    false_positives = _top_per_class([(case.detection["category_id"], case.detection["score"], case) for case in _false_positives(coco_eval, errors)])
+    false_negatives = _top_per_class([(case.ground_truth["category_id"], case.ground_truth["area"], case) for case in _false_negatives(coco_eval, errors)])
+    return {
+        class_id: (false_positives.get(class_id, []), false_negatives.get(class_id, []))
+        for class_id in sorted(false_positives.keys() | false_negatives.keys())
+    }
 
 
 @dataclass(frozen=True)

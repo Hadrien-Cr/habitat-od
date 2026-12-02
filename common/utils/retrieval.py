@@ -11,7 +11,7 @@ import torch
 from detectron2.structures import Boxes, Instances
 from PIL import Image
 
-from common.env_utils.visibility_utils import mesh_visibility_fraction
+from common.env_utils.visibility_utils import VisibilityFilter, mesh_visibility_fraction
 from common.env_utils.vocab_constants import make_colors
 from common.utils.image_memory import Frame, frames_showing, raytrace_frame_points
 from common.utils.plot_utils import chunked, make_mosaic, plot_segmentation, plot_segmentation_pred, rows_mosaic, save_tile
@@ -239,11 +239,11 @@ def view_label(object_id: int, frame_id: int) -> str:
 
 
 def retrieve_resolved_views(
-    resolved: ResolvedObjects, frames: Dict[int, Frame], camera: DepthCamera, min_mesh_visibility_fraction: float, selection: ViewSelection,
+    resolved: ResolvedObjects, frames: Dict[int, Frame], camera: DepthCamera, visibility_filter: VisibilityFilter, selection: ViewSelection,
 ) -> Tuple[dict, Dict[int, List[int]]]:
     """(frames raytraced with resolved's objects (image_memory.raytrace_frames), {object id: ids of the frames selection
     picks among those to show it} of every resolved object, largest first)."""
-    raytraced_points = raytrace_frame_points(resolved, frames, camera, min_mesh_visibility_fraction)
+    raytraced_points = raytrace_frame_points(resolved, frames, camera, visibility_filter)
     raytraced = {frame_id: frame_raytraced[:3] for frame_id, frame_raytraced in raytraced_points.items()}
     point_indices = {frame_id: frame_raytraced[3] for frame_id, frame_raytraced in raytraced_points.items()}
     raytraced_map = _RaytracedMap(resolved, frames, raytraced, point_indices, camera)

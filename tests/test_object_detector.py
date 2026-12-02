@@ -30,6 +30,7 @@ import pytest
 from detectron2.structures import Instances
 
 from habitat.config.default_structured_configs import ObjectDetectorGTSensorConfig
+from common.env_utils.env_registry import resolve_env
 from common.env_utils.object_detector_sensors import ObjectDetectorGTSensor
 from common.env_utils.vocab_constants import make_colors
 from common.utils.plot_utils import plot_segmentation_gt, make_mosaic
@@ -49,22 +50,22 @@ os.system(f"rm -rf {_TESTDUMP_DIR}")
 _ENV_SPECS = {
     "HSSD-HAB": dict(
         vocab_name="HSSD400",
-        dataset_config=f"{HABITAT_DATA}/scene_datasets/hssd-hab/hssd-hab.scene_dataset_config.json" if HABITAT_DATA else None,
+        dataset_config=resolve_env("HSSD-HAB") if HABITAT_DATA else None,
         scene_id="102816756",
     ),
     "MP3D": dict(
         vocab_name="MPCAT40",
-        dataset_config=f"{HABITAT_DATA}/scene_datasets/mp3d/mp3d.scene_dataset_config.json" if HABITAT_DATA else None,
+        dataset_config=resolve_env("MP3D") if HABITAT_DATA else None,
         scene_id="2azQ1b91cZZ",
     ),
     "Gibson-Semantic": dict(
         vocab_name="COCO80",
-        dataset_config=f"{HABITAT_DATA}/scene_datasets/gibson_semantic/gibson_semantic.scene_dataset_config.json" if HABITAT_DATA else None,
+        dataset_config=resolve_env("Gibson-Semantic") if HABITAT_DATA else None,
         scene_id="Collierville",
     ),
     "ProcTHOR-hab": dict(
         vocab_name="PROCTHOR100",  # CLASS_LABELS_PROCTHOR100 - see vocab_constants.py
-        dataset_config=f"{HABITAT_DATA}/scene_datasets/ai2thor-hab/ai2thor-hab/ai2thor-hab.scene_dataset_config.json" if HABITAT_DATA else None,
+        dataset_config=resolve_env("ProcTHOR-hab") if HABITAT_DATA else None,
         scene_id="ProcTHOR-Train-0",
     ),
 }
@@ -154,7 +155,7 @@ def test_generates_cross_env_detection_mosaics():
 
             config = ObjectDetectorGTSensorConfig(
                 env_name=env_name, vocab_name=spec["vocab_name"],
-                min_area_fraction=5e-4, filter_low_visibility=True, min_mesh_visibility_fraction=0.2,
+                min_area_fraction=5e-4, filter_low_visibility=True, min_mesh_visibility_fraction=0.2, max_occlusion=0.5,
                 filter_classes=[],
             )
             sensor = ObjectDetectorGTSensor(sim, config)

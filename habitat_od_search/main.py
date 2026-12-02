@@ -47,7 +47,7 @@ from omegaconf import DictConfig, OmegaConf
 from tqdm import tqdm
 
 from common.env_utils.env_base import ExplorationEnv, build_env, sensor_geometry
-from common.env_utils.object_annotations import get_all_objects, scene_world_mesh, template_main_categories
+from common.env_utils.object_annotations import HSSD_OBJECTS_CSV, get_all_objects, scene_world_mesh, template_main_categories
 from common.env_utils.sense import object_id_image, target_instances, visible_object_ids
 from common.hybrid_exploration.exploration_map import MapConfig
 from common.hybrid_exploration.frontier_exp_agent import DiscretePlannerConfig, exploration_snapshot, obs_dilation_cells
@@ -122,7 +122,7 @@ def goal_meshes(env: ExplorationEnv, goal_ids: Set[int]) -> List[Tuple[int, int,
 
 def synonym_objects(env: ExplorationEnv, category: str, goal_handles: Set[str]) -> list:
     """category's object synonyms: the scene's non-goal objects whose objects.csv main category is category's own."""
-    main_categories = template_main_categories()
+    main_categories = template_main_categories(HSSD_OBJECTS_CSV)
     return [
         obj for obj in get_all_objects(env.get_sim())
         if obj.handle not in goal_handles and main_categories.get(obj.handle.split("_:")[0]) == main_category(category)

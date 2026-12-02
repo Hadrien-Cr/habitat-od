@@ -1,7 +1,8 @@
 """Fine-tuning entry point for habitat_embodied_sl/meta_arch.py's CustomFT_Detic on the train split its config names in
 DATASETS.TRAIN (common/env_utils/dataset_registry.py's names): one variant's dataset (habitat_embodied_sl/build_dataset.py),
-an object-view split (V1_pseudo, V2_drop_add, V3_cls_box_drop_add) or V4_full's frames with every ground-truth instance --
-scored against DATASETS.TEST, whose first split (build_eval.py's val or test split) gives the training classes. For a plain COCO architecture trained from scratch/a COCO checkpoint
+an object-view split (V1_pseudo, V2_drop_add, V3_cls_box_drop_add) or V4_full's frames with every ground-truth instance,
+or a K-shot dataset's (habitat_fewshot_od/build_shots.py), its shots' regions or all of its frames' -- cut to the K-shot
+subset its DATASETS.SHOTS, VIEWS and SHOT_SEED draw, and scored against DATASETS.TEST, whose first split (build_eval.py's val or test split) gives the training classes. For a plain COCO architecture trained from scratch/a COCO checkpoint
 instead (e.g. BoxSup-C2_L_CLIP_SwinB_896b32_4x), use pretrain.py.
 
 Key methods:
@@ -9,13 +10,13 @@ Key methods:
                                             zero-shot classifier reset to the test set's classes,
                                             its teacher loaded from the checkpoint's
                                             backbone and proposal generator.
-  ObjectViewsTrainer.build_train_loader -- balanced_loader over an object-view DATASETS.TRAIN
-                                            split (detectron2's shuffled loader over a split of
-                                            frames), its frames resized and flipped as
-                                            cfg.INPUT's MIN_SIZE_TRAIN and RANDOM_FLIP say (test
-                                            frames: MIN_SIZE_TEST), cycled past its one-epoch length
-                                            since SimpleTrainer.run_step expects an infinite
-                                            iterable.
+  ObjectViewsTrainer.build_train_loader -- balanced_loader over a DATASETS.TRAIN split whose
+                                            records are views of objects (detectron2's shuffled
+                                            loader over V4_full's frames), its frames resized and
+                                            flipped as cfg.INPUT's MIN_SIZE_TRAIN and RANDOM_FLIP
+                                            say (test frames: MIN_SIZE_TEST), started again after
+                                            each epoch since SimpleTrainer.run_step expects an
+                                            infinite iterable.
   ObjectViewsTrainer.build_optimizer    -- Detic's build_custom_optimizer, so SOLVER.OPTIMIZER and
                                             SOLVER.BACKBONE_MULTIPLIER apply (detectron2's own is SGD only).
 ObjectViewsTrainer.test scores the first DATASETS.TEST split at every evaluation, and at the last one every DATASETS.TEST
@@ -32,7 +33,7 @@ Usage (default: config/r50_procthor8_embodied_sl_V3_cls_box_drop_add.yaml, whose
 """
 import csv
 from collections import Counter
-from itertools import cycle
+from itertools import chain, repeat
 from pathlib import Path
 from typing import Callable
 
@@ -44,7 +45,7 @@ from detectron2.engine import defaults as detectron2_defaults  # type: ignore
 from common.env_utils.dataset_registry import load_dataset, register_datasets
 from common.utils.detectron_trainer import IMAGE_LOG_SAMPLES, InitialEvalHook, PeriodicImageWriter, Trainer, report_results
 from common.utils.dataset_writers import frame_scene
-from common.utils.object_views_dataset import ObjectViewsDataset, balanced_loader
+from common.utils.object_views_dataset import ObjectViewsDataset, ShotDraw, balanced_loader
 from common.utils.plot_utils import (
     class_ap_history, load_metrics, plot_box_areas, plot_class_ap, plot_embedding_tsne, plot_metrics, plot_similarity_triangle,
 )
@@ -84,11 +85,12 @@ class ObjectViewsTrainer(Trainer):
 
     def build_train_loader(self, cfg):
         mapper = DatasetMapper(is_train=True, augmentations=detection_utils.build_augmentation(cfg, is_train=True), image_format="RGB")
-        if not MetadataCatalog.get(cfg.DATASETS.TRAIN[0]).get("object_views"):
+        if not self.train_dataset.has_shots:
             return build_detection_train_loader(
                 self.train_dataset.records, mapper=mapper, total_batch_size=cfg.SOLVER.IMS_PER_BATCH, num_workers=cfg.DATALOADER.NUM_WORKERS,
             )
-        return cycle(balanced_loader(self.train_dataset, cfg.SOLVER.IMS_PER_BATCH, mapper))
+        # itertools.cycle would replay the first epoch's batches, so some shots of a small set would never be drawn
+        return chain.from_iterable(repeat(balanced_loader(self.train_dataset, cfg.SOLVER.IMS_PER_BATCH, mapper)))
 
     def build_hooks(self):
         """Trainer's hooks plus, before training, the loaded weights' test scores, and the predictions on IMAGE_LOG_SAMPLES
@@ -182,9 +184,10 @@ def setup(args, run_name: str):
 
 
 def train_set(cfg, vocabulary) -> ObjectViewsDataset:
-    """The records of cfg's one DATASETS.TRAIN split, object views or fully annotated frames, its classes vocabulary's."""
+    """The records of cfg's one DATASETS.TRAIN split, object views or fully annotated frames, its ShotDraw's, its classes vocabulary's."""
     (dataset_name,) = cfg.DATASETS.TRAIN
-    dataset = ObjectViewsDataset(DatasetCatalog.get(dataset_name))
+    draw = ShotDraw(cfg.DATASETS.SHOTS, cfg.DATASETS.VIEWS, cfg.DATASETS.SHOT_SEED)
+    dataset = ObjectViewsDataset(DatasetCatalog.get(dataset_name)).drawn(draw)
     if tuple(MetadataCatalog.get(dataset_name).thing_classes) != vocabulary.classes:
         raise ValueError(f"{dataset_name}'s classes differ from the test set's, in content or order: train labels would index the wrong class")
     return dataset

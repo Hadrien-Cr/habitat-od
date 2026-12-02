@@ -1,12 +1,40 @@
 # Embodied SL experiments (R50, procthor8)
  
-Runs are named `<backbone>_<data>_<method>` after their config (`config/<name>.yaml`) and log to `logs/<name>/`.
 `procthor8` is the run name of `procthor8_collection.yaml` and `procthor8_test.yaml`, which since 2026-11-19 cover 16
 train and 16 test houses (`outputs/procthor8/launch.sh`'s `TRAIN`/`TEST`), not 8; `unsup` marks methods that use no
-label. A run's previous logs are deleted before it is rerun.
+label. A run's previous logs are deleted before it is rerun. The K-shot sets from simulator and web shots are planned in
+`habitat_fewshot_od/experiment_readme.md`, in the same format, and the overall plan is `ROADMAP.md`.
+
+**Naming**, shared by `habitat_embodied_sl/experiment_readme.md`, `habitat_fewshot_od/experiment_readme.md` and `ROADMAP.md`:
+- **Experiments** have one letter each: V train variants, S static real datasets, T last-layer fine-tuning, K K-shot
+  sets, O online annotation, R seed repeats, B fewer classes, H HSSD-HAB.
+- **Symbols:** C is the class set (`vocab_name`, e.g. `PROCTHOR30`, written `procthor30` in names), K the labelled
+  objects per class, N the views per object.
+- **Datasets** are `datasets/<set>_<source>/`. The sources are the embodied variants `V1_pseudo`, `V2_drop_add`,
+  `V3_cls_box_drop_add`, `V4_full` and `V5_annotate` (`build_dataset.py`), the shot pools `sim` and `web`
+  (`build_shots.py`), and `eval`, the val and test splits (`build_eval.py`). K-shot subsets are drawn when a split is
+  loaded (`ObjectViewsDataset`'s `shots`, `views` and `shot_seed`), not built.
+- **Runs** are `<backbone>_<set>_<method>[_<source>][_k<K>[n<N>]][_<negatives>][_s<seed>]`, after their config
+  `config/<run>.yaml`, and log to `logs/<run>/`. For example: `r50_procthor30_tfa_rows_V1_pseudo_fed`,
+  `r50_hssd30_tfa_sim_k5n4_fed_s1`.
+  - **Methods:** `source` (no training); `unsup_norm` and `unsup_mean_teacher` (no labels); `embodied_sl` (the ROI
+    heads on a frozen teacher's proposals, V's recipe); `tfa_rows` (the class rows only); `tfa` (TFA's last layer:
+    the box feature's projection into CLIP space and the box regressor); `tfa_imprint` (`tfa` from imprinted class
+    rows); `ffsod` (every ROI head, as Foundational FSOD).
+  - **Negatives** say what a proposal matched to no labelled box is trained as. No suffix means positive-only: it is
+    never a negative. `bgneg` makes it background for every class. `fed` makes it background only for the classes
+    known to be absent from its frame: from the house's map (embodied), the simulator (`sim`) or Grounding DINO
+    (`web`).
+  - **Seeds:** seed 0 has no suffix.
  
 ## Experiments done
  
+**Sampling changed on 2026-12-01:** object views are now drawn object-wise, each with weight N_c^−0.5 / V_o (N_c its
+class's objects, V_o its object's views), so every object of a class is as likely. Every run below was trained before,
+with view-wise weights N_c^−0.5, which drew an object in proportion to its views: compare a new run with them only
+through R's rerun of `V3_cls_box_drop_add`. `V4_full`, shuffled frames, is unaffected. The loader also draws each epoch
+afresh instead of replaying the first, which changes none of these runs: each drew 4,000 samples from 4,983 or more.
+
 **Data (recollected 2026-11-19, 94 classes):** recorded in `raw/procthor8/`, built into one dataset per variant,
 `datasets/procthor8_<variant>/`, and tested on `datasets/procthor8_test/`, named in the training configs' `DATASETS` as
 registered splits (`procthor8_V2_drop_add_object_ds`, `procthor8_V4_full_train`, `procthor8_test_test`). Test set
@@ -149,29 +177,32 @@ Priority: S (finish the static real datasets' evaluation), then T. The rest afte
     cross-class confusions. Elsewhere, Cls is the largest error (nyu 15–24, sunrgbd 12–26, objects365 10–15).
     `procthor30_V4_full_bgneg` is the only fine-tune under source's Cls on nyu (15.4 against 16.6).
   Still to run: NORM and Mean-Teacher (`adapt.py --method norm|mt`) on the same sets.
-- **T, last-layer fine-tuning (TFA, arXiv 2003.06957; priority 2):** everything frozen but the classifier. The backbone, proposal
-  generator, box head and its projection into CLIP space stay the source's, so the student is the teacher and needs no
-  copy; the class weights, initialized from the classes' CLIP text embeddings (94 × 512), are the only trained
-  parameters. Classes outside the trained set keep the source's text embeddings and features, so a static set's classes out
+- **T, last-layer fine-tuning (TFA, arXiv 2003.06957; priority 2):** the embodied variants trained with TFA's recipe,
+  which K's shots use too (`habitat_fewshot_od/experiment_readme.md`, Appendix, Train). `tfa_rows` freezes everything but the
+  class rows. The backbone, proposal generator, box head and its projection into CLIP space stay the source's, so the
+  student is the teacher and needs no copy; the class rows, initialized from the classes' CLIP text embeddings
+  (94 × 512), are the only trained parameters. Classes outside the trained set keep the source's text embeddings and features, so a static set's classes out
   of `CLASS_LABELS_PROCTHOR30` score as the source does by construction. TFA fine-tunes at SGD lr 0.001, batch 16,
-  for 40,000 (VOC 10-shot) to 160,000 (COCO 10-shot) iterations; here lr 0.001 for about 10,000 iterations.
+  for 40,000 (VOC 10-shot) to 160,000 (COCO 10-shot) iterations; here lr 0.001 for about 10,000 iterations, checked on val.
+  `tfa`, TFA's own last layer, also trains the projection and the box regressor, so it can forget.
   The train data keeps its current format, one labelled object (region) per image, as TFA's few-shot images keep one
   class's boxes and leave the other objects unlabelled, and TFA trains well on them. No new build variant: the work is
-  in `meta_arch.py`, `CustomFT_Detic` reworked to train the classifier alone, without the teacher copy. Runs
-  `r50_<set>_tfa_<variant>[_bgneg]`:
-  | run | train data | unmatched proposals |
-  |---|---|---|
-  | `tfa_V1_pseudo` | `V1_pseudo` | ignored (positive-only) |
-  | `tfa_V1_pseudo_bgneg` | `V1_pseudo` | background, as TFA |
-  | `tfa_V3_cls_box_drop_add` | `V3_cls_box_drop_add` | ignored |
-  | `tfa_V3_cls_box_drop_add_bgneg` | `V3_cls_box_drop_add` | background |
-  | `tfa_V4_full` | `V4_full` | ignored |
-  | `tfa_V4_full_bgneg` | `V4_full` | background, sound: every object labelled |
-  | `tfa_V1_pseudo_fed` | `V1_pseudo` | background for the classes absent from its house's map only (federated) |
-  | `tfa_V3_cls_box_drop_add_fed` | `V3_cls_box_drop_add` | federated |
+  `CustomFT_Detic`, moved to `common/vision/` and training the parameters its method names, without the teacher copy.
+  Runs `r50_<set>_tfa_rows_<variant>[_bgneg|_fed]`, then the best of them with `tfa`:
+  | run | train data | trained | negatives |
+  |---|---|---|---|
+  | `tfa_rows_V1_pseudo` | `V1_pseudo` | `tfa_rows` | none (positive-only) |
+  | `tfa_rows_V1_pseudo_bgneg` | `V1_pseudo` | `tfa_rows` | `bgneg`, as TFA |
+  | `tfa_rows_V3_cls_box_drop_add` | `V3_cls_box_drop_add` | `tfa_rows` | none |
+  | `tfa_rows_V3_cls_box_drop_add_bgneg` | `V3_cls_box_drop_add` | `tfa_rows` | `bgneg` |
+  | `tfa_rows_V4_full` | `V4_full` | `tfa_rows` | none |
+  | `tfa_rows_V4_full_bgneg` | `V4_full` | `tfa_rows` | `bgneg`, sound: every object labelled |
+  | `tfa_rows_V1_pseudo_fed` | `V1_pseudo` | `tfa_rows` | `fed`: background for the classes absent from its house's map only |
+  | `tfa_rows_V3_cls_box_drop_add_fed` | `V3_cls_box_drop_add` | `tfa_rows` | `fed` |
+  | `tfa_<best>` | the best data above | `tfa` | the best negatives above |
   Scored as every run: test AP50 and AP50_OCPP, TIDE, the static `*_common_frequent` sets (S), at the calibrated threshold
   (Appendix A). T matching the full fine-tunes on ProcTHOR without forgetting on the static sets makes it the reference recipe and
-  the full fine-tunes its ablation; T well below them (`tfa_V3` under `V3`'s 46.5 AP50) means the box head's adaptation
+  the full fine-tunes its ablation; T well below them (`tfa_rows_V3_cls_box_drop_add` under `V3`'s 46.5 AP50) means the box head's adaptation
   to ProcTHOR's renders carries the gain. `_bgneg` against positive-only on `V1` is what wrong negatives cost once the
   features are frozen.
   **Federated negatives (arXiv 2312.14494's federated fine-tuning):** an unmatched proposal is a negative only for the
@@ -182,13 +213,15 @@ Priority: S (finish the static real datasets' evaluation), then T. The rest afte
   **Negative purity, before the `_bgneg` runs:** TFA's sampler (512 proposals per frame, at most 25% positive) on
   `V1_pseudo`'s frames; the share of its negatives at IoU ≥ 0.5 with a `V4_full` ground-truth box. A few percent: TFA's
   negatives are usable as they are; 20% or more: only the positive-only runs stand.
-- **K, K-shot sets (replaces data volume D):** the object-view variants cut to K objects per class, K ∈ {1, 2, 5, 10,
-  all}, every retrieved view of a chosen object kept, drawn at random as TFA draws its few-shot sets (arXiv 2003.06957:
-  each K extends the smaller K's draw), 3 draws per K (TFA: 10 on COCO, 30 on VOC). TFA's K counts boxes, one per
-  object; here an object brings its ~10 views, so K counts objects. Trained with T's recipe, then with the best full
-  fine-tune: AP50 and AP50_OCPP against K, on the test set and the static sets. Needs `shots` and `shot_seed` keys in
-  `ObjectViewsDataset`'s loading, no rebuild. AP against the number of train houses (a `train_scenes` key) only if K
-  leaves a question open.
+- **K, K-shot sets (replaces data volume D; with `habitat_fewshot_od/experiment_readme.md`'s K, which draws the same K from
+  simulator and web shots):** the object-view variants cut to K objects per class, K ∈ {1, 5, 10, 20, all}, every
+  retrieved view of a chosen object kept unless N is named. They are drawn as TFA draws its few-shot sets (arXiv
+  2003.06957: each K extends the smaller K's draw), 3 draws per K (TFA: 10 on COCO, 30 on VOC): seed 0 keeps the
+  pool's own order, seeds 1 and 2 shuffle it. TFA's K counts boxes, one per object; here an object brings its ~10
+  views, so K counts objects. Trained with T's recipe, then with the best full fine-tune: AP50 and AP50_OCPP against
+  K, on the test set and the static sets. Runs `r50_<set>_<method>_<variant>_k<K>[_<negatives>][_s<seed>]`, drawn at
+  loading by `DATASETS.SHOTS`, `VIEWS` and `SHOT_SEED` (not `V4_full`, whose frames are views of no object). AP against the number of
+  train houses (a `train_scenes` key) only if K leaves a question open.
 - **R, seed repeats:** `V1_pseudo` and `V4_full` (and the best T run) rerun with seeds 1 and 2, every other setting the
   reference's. A class's AP50 change counts only beyond its spread over the three seeds: a class with 1 to 6 test boxes
   moves 10+ AP on one box. Needed before answering the per-class Questions.

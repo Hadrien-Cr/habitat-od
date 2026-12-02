@@ -1,0 +1,31 @@
+# Smoke-test shot collection for habitat_fewshot_od/collect_shots.py (see ../experiment_readme.md): 1 shot for each of 5 classes
+# over 2 train scenes, covering a repeated template (the 2nd of ProcTHOR-Train-5's 4 identical chairs), large
+# furniture, a wall-facing object and two small objects on surfaces. Records each scene under
+# <raw_root>/<run_name>/<scene>/.
+run_name: small_k_shots
+raw_root: raw  # relative to the repo root scripts run from
+seed: 0
+input_image_size: 1024  # side of the rendered frames, Detic's input
+
+object_params:
+  env_name: "ProcTHOR-hab"
+  vocab_name: "PROCTHOR100"
+  min_area_fraction: 5e-4
+  filter_low_visibility: True
+  min_mesh_visibility_fraction: 0.2
+  max_occlusion: 0.5
+  filter_classes: []
+
+view_proposal: {}  # overrides of view_proposal.py's defaults (../experiment_readme.md, Geometric view proposal)
+
+shots:  # class: [[scene, habitat-sim object handle], ...]
+  chair:
+    - [ProcTHOR-Train-5, RoboTHOR_chair_jokkmokk_v_:0001]
+  sofa:
+    - [ProcTHOR-Train-5, Sofa_214_1_:0000]
+  television:
+    - [ProcTHOR-Train-5, Television_17_:0000]
+  apple:
+    - [ProcTHOR-Train-5, Apple_8_:0000]
+  alarm clock:
+    - [ProcTHOR-Train-26, Alarm_Clock_22_:0000]

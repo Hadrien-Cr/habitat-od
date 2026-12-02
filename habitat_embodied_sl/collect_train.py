@@ -39,6 +39,7 @@ from tqdm import tqdm
 from common.env_utils.env_base import ExplorationEnv, build_agent, build_env
 from common.env_utils.object_annotations import kept_classes_from_args, resolve_classes, scene_world_mesh
 from common.env_utils.sense import ground_truth_instances
+from common.env_utils.visibility_utils import VisibilityFilter
 from common.hybrid_exploration.exploration_map import MapGrid
 from common.hybrid_exploration.frontier_exp_agent import exploration_snapshot, save_steps_mosaic
 from common.hybrid_exploration.hybrid_agent import HybridFrontierAgent
@@ -152,7 +153,7 @@ def save_mapping(scene: str, cfg: DictConfig, env: ExplorationEnv, mapper: Scene
     style = SegmentationStyle.of(classes)
     save_ground_truth_ply(gt_meshes, style.colors, mapper.raw_dir / "ground_truth_point_cloud.ply")
     raw = RawScene(
-        scene, mapper.camera, mapper.objects, mapper.config, cfg.object_params.min_mesh_visibility_fraction, GroundTruthObjects.from_meshes(gt_meshes),
+        scene, mapper.camera, mapper.objects, mapper.config, VisibilityFilter(cfg.object_params.min_mesh_visibility_fraction, cfg.object_params.max_occlusion), GroundTruthObjects.from_meshes(gt_meshes),
         mapper.ground_truth_views, grid, ground_truth_dataset(scene, gt_meshes, grid, env.get_pathfinder(), classes),
         scene_world_mesh(env.get_sim()),
     )

@@ -27,6 +27,7 @@ class GroundTruthView:
     object_id: int
     class_id: int
     visibility: float
+    occlusion: float
     rle: dict
 
 
@@ -42,7 +43,7 @@ def encoded_views(frame_id: int, instances: Instances) -> List[GroundTruthView]:
     """One GroundTruthView per ground-truth instance of the frame (bbsgt infos), its mask RLE-encoded."""
     rles = encoded_masks(instances.gt_masks)
     return [
-        GroundTruthView(frame_id, info["object_id"], class_id, info["visibility_fraction"], rle)
+        GroundTruthView(frame_id, info["object_id"], class_id, info["visibility_fraction"], info["occlusion"], rle)
         for info, class_id, rle in zip(instances.infos, instances.gt_classes.tolist(), rles)
     ]
 

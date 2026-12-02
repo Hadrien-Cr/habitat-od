@@ -67,10 +67,12 @@ def _detic_path(path: str) -> str:
 
 
 def detic_cfg(config_file: str, opts: Sequence[str] = ()) -> CfgNode:
-    """Detic config_file merged with opts, its weights and metadata paths resolved from DETIC_ROOT."""
+    """Detic config_file merged with opts, its weights and metadata paths resolved from DETIC_ROOT. DATASETS.SHOTS, VIEWS
+    and SHOT_SEED are the train split's ShotDraw (common/utils/object_views_dataset.py)."""
     cfg = get_cfg()
     add_centernet_config(cfg)
     add_detic_config(cfg)
+    cfg.DATASETS.SHOTS, cfg.DATASETS.VIEWS, cfg.DATASETS.SHOT_SEED = 0, 0, 0
     cfg.merge_from_file(config_file)
     cfg.merge_from_list(list(opts))
     cfg.MODEL.WEIGHTS = _detic_path(cfg.MODEL.WEIGHTS)

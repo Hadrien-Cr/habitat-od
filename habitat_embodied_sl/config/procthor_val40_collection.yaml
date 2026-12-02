@@ -13,6 +13,7 @@ object_params:
   min_area_fraction: 5e-4
   filter_low_visibility: True
   min_mesh_visibility_fraction: 0.2
+  max_occlusion: 0.5
   filter_classes: []
 
 frontier_agent:

@@ -32,6 +32,7 @@ from scipy import ndimage
 from scipy.spatial import KDTree
 
 from common.env_utils.object_annotations import object_world_mesh
+from common.env_utils.visibility_utils import VisibilityFilter
 from common.env_utils.vocab_constants import make_colors
 from common.utils.concept_graph import ConceptGraphConfig
 from common.utils.eval_utils import _box_iou_3d
@@ -118,7 +119,7 @@ def _raytraced_mask(points: np.ndarray, depth: np.ndarray, pose: np.ndarray) -> 
     """Mask of points raytraced in depth from pose as a single resolved object."""
     resolved = ResolvedObjects(ConceptGraphConfig.downsample_voxel_size)
     resolved.resolved_points, resolved.resolved_infos, resolved.kdtree = points, np.zeros((len(points), 2), dtype=int), KDTree(points)
-    masks, _, _ = resolved.visible_objects(depth, pose, DEPTH_CAMERA.hfov, DEPTH_CAMERA.min_depth, DEPTH_CAMERA.max_depth, min_mesh_visibility_fraction=0.0)
+    masks, _, _ = resolved.visible_objects(depth, pose, DEPTH_CAMERA.hfov, DEPTH_CAMERA.min_depth, DEPTH_CAMERA.max_depth, visibility_filter=VisibilityFilter(0.0, 1.0))
     return masks[0]
 
 

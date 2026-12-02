@@ -13,13 +13,14 @@ ObjectViewsWriter writes a train split of object views: {"info", "frames": {"<sc
 CocoFramesWriter writes a COCO instance-segmentation split of fully annotated frames, each annotation also carrying its
 simulator object_id, and iscrowd where its ground truth's info sets it (a region COCOeval ignores the unmatched detections
 in); its image, annotation and category ids start at 1 (category id = class index + 1), as COCOeval
-treats annotation id 0 as unmatched and detectron2 expects categories in [1, #categories]."""
+treats annotation id 0 as unmatched and detectron2 expects categories in [1, #categories]. Either writer adds its
+frame_fields, {frame id: fields} (habitat_fewshot_od/build_shots.py's), to its frames or images."""
 import json
 import shutil
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Tuple, Union
+from typing import Dict, Iterable, List, Optional, Tuple, Union
 
 import numpy as np
 import torch
@@ -42,6 +43,7 @@ _JPEG_QUALITY = 95
 SCENES_DIR = "scenes"
 IMAGES_DIR = "images"
 OBJECT_DS_DIR = "object_ds"
+TRAIN_DIR = "train"
 VARIANTS = ("V1_pseudo", "V2_drop_add", "V3_cls_box_drop_add")
 FULL_FRAMES = "V4_full"  # the train frames with every ground-truth instance, not object views
 
@@ -137,14 +139,14 @@ class ObjectViewsWriter:
     info: dict
     images_dir: Path
 
-    def write_scene(self, scene: str, views: List[RetrievedView]) -> None:
-        """Writes the frames of the scene's views, and each view's mask under its object to the scene's shard."""
-        frames, objects = {}, {}
+    def write_scene(self, scene: str, views: List[RetrievedView], frame_fields: Optional[Dict[int, dict]] = None) -> None:
+        """Writes the frames of the scene's views, with their frame_fields, and each view's mask under its object to the scene's shard."""
+        frames, objects, frame_fields = {}, {}, frame_fields or {}
         for view in views:
             key = frame_key(scene, view.frame_id)
             if key not in frames:
                 _save_frame(self.images_dir, key, view.rgb)
-                frames[key] = {"height": view.rgb.shape[0], "width": view.rgb.shape[1]}
+                frames[key] = {"height": view.rgb.shape[0], "width": view.rgb.shape[1], **frame_fields.get(view.frame_id, {})}
             entry = objects.setdefault(f"{scene}/{view.object_id}", {"gt_class": view.class_id, "views": []})
             entry["views"].append({"frame": key, "mask": json_rle(encoded_masks(view.mask[None])[0])})
         write_json(scene_shard_path(self.split_dir, scene), {"frames": frames, "retrieved_objects": objects})
@@ -169,15 +171,15 @@ class CocoFramesWriter:
     categories: list
     images_dir: Path
 
-    def write_scene(self, scene: str, frames: List[Tuple[int, np.ndarray, Instances]]) -> None:
-        """Writes each (frame id, rgb, ground-truth instances) of the scene as an image, and the scene's shard of them, one
-        annotation per instance, each pointing at its image by its index in the shard."""
-        images, annotations = [], []
+    def write_scene(self, scene: str, frames: Iterable[Tuple[int, np.ndarray, Instances]], frame_fields: Optional[Dict[int, dict]] = None) -> None:
+        """Writes each (frame id, rgb, ground-truth instances) of the scene as an image, with its frame_fields, and the scene's
+        shard of them, one annotation per instance, each pointing at its image by its index in the shard."""
+        images, annotations, frame_fields = [], [], frame_fields or {}
         for frame_id, rgb, ground_truth in frames:
             key = frame_key(scene, frame_id)
             _save_frame(self.images_dir, key, rgb)
             annotations += [{"image": len(images), **annotation} for annotation in _annotations(ground_truth)]
-            images.append({"file_name": f"{key}.jpg", "height": rgb.shape[0], "width": rgb.shape[1]})
+            images.append({"file_name": f"{key}.jpg", "height": rgb.shape[0], "width": rgb.shape[1], **frame_fields.get(frame_id, {})})
         write_json(scene_shard_path(self.split_dir, scene), {"images": images, "annotations": annotations})
 
     def merge(self, rng: np.random.Generator) -> None:

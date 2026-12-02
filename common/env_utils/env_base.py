@@ -2,7 +2,6 @@ import itertools
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from omegaconf import read_write
 
 import habitat # type: ignore
 import habitat_sim
@@ -25,10 +24,10 @@ from common.agents.abstract_agent import Agent
 from common.agents.random_agent import RandomAgent
 from common.env_utils.dataset import NO_FIXED_START_POSITION, NO_FIXED_START_ROTATION, ExplorationNavDataset  # noqa: F401 - registers "ExplorationSynthetic"
 from common.env_utils.env_registry import resolve_env
-from common.env_utils.lighting import AI2THOR_BRIGHT_LIGHTS
+from common.env_utils.lighting import hssd_lights, procthor_lights
 from common.env_utils.object_annotations import ObjectAnnotation, annotated_object_meshes, get_all_objects
 from common.env_utils.object_detector_sensors import ObjectDetectorGTSensor  # noqa: F401 - registers "ObjectDetectorGTSensor"
-from common.env_utils.sensors import AgentCollisionSensor, AgentPositionSensor, ColoredTDMapSensor  # noqa: F401 - registers agent_collision_sensor/position_sensor/colored_tdmap_sensor
+from common.env_utils.sensors import AgentCollisionSensor, AgentPositionSensor, ColoredTDMapSensor, main_floor  # noqa: F401 - registers agent_collision_sensor/position_sensor/colored_tdmap_sensor
 from common.hybrid_exploration.exploration_map import MapConfig
 from common.hybrid_exploration.frontier_exp_agent import DiscretePlannerConfig, FrontierExplorationAgent, FrontierExplorationConfig, obs_dilation_cells
 from common.hybrid_exploration.hybrid_agent import HybridConfig, HybridFrontierAgent
@@ -134,7 +133,9 @@ class ExplorationEnv(RLEnv):
         # rewrites DEFAULT_LIGHTING_KEY back to habitat-sim's stock rig, so any override has to
         # be re-applied every reset, not just once at construction.
         if self.get_env_name() == "ProcTHOR-hab":
-            self.set_light_setup(AI2THOR_BRIGHT_LIGHTS)
+            self.set_light_setup(procthor_lights(self._env.sim.curr_scene_name))
+        elif self.get_env_name() == "HSSD-HAB":
+            self.set_light_setup(hssd_lights())
         self._paint_sky()
 
         episode = self._env._current_episode
@@ -224,7 +225,7 @@ class ExplorationEnv(RLEnv):
         r"""RGB top-down silhouette map of every GT-annotated object of `classes`, on this env's own
         navmesh-shaped canvas (get_gt_topdown_map around the agent's current position) -- independent of
         any agent's belief map shape/resolution. Cached per (classes, colors, resolution), invalidated
-        alongside _tdmap on reset()/change_scene()."""
+        alongside _tdmap on reset()."""
         cache_key = (tuple(classes), tuple(map(tuple, colors)), resolution)
         if self._gt_semantic_map_cache_key != cache_key:
             origin = np.array(self.get_agent_state().position)
@@ -259,17 +260,13 @@ class ExplorationEnv(RLEnv):
     _GROUND_FLOOR_MPP = 0.125  # meters/cell, matches HabitatObjOccupancyGrid's own resolution
 
     def get_navmesh_grid(self) -> np.ndarray:
-        r"""Navigable-cell mask of the floor's main navmesh island at _GROUND_FLOOR_MPP resolution,
-        lazily built and cached per scene (reset on reset()/change_scene()) -- shared by
-        get_random_point below. Furniture tops baked into the navmesh (navmesh_include_static_objects)
-        form small islands within the floor's height slab; only the largest island is kept so spawns
-        never land on them."""
+        r"""Navigable-cell mask of the main floor's navmesh island (sensors.py's main_floor) at _GROUND_FLOOR_MPP
+        resolution, lazily built and cached per scene (reset on reset()) -- shared by get_random_point
+        below, so spawns never land on furniture tops."""
         if self._tdmap is None:
-            lower_bound, _ = self._env.sim.pathfinder.get_bounds()
-            islands = self._env.sim.pathfinder.get_topdown_island_view(
-                meters_per_pixel=self._GROUND_FLOOR_MPP, height=lower_bound[1]
-            )
-            self._floor_island = int(np.bincount(islands[islands >= 0]).argmax())
+            pathfinder = self._env.sim.pathfinder
+            self._floor_island, self._floor_height = main_floor(pathfinder)
+            islands = pathfinder.get_topdown_island_view(meters_per_pixel=self._GROUND_FLOOR_MPP, height=self._floor_height)
             self._tdmap = (islands == self._floor_island).astype(np.uint8)
         return self._tdmap
 
@@ -279,32 +276,17 @@ class ExplorationEnv(RLEnv):
         return self._floor_island
 
     def _snap_to_floor(self, x: float, z: float) -> np.ndarray:
-        pathfinder = self._env.sim.pathfinder
-        lower_bound, _ = pathfinder.get_bounds()
-        return np.array(pathfinder.snap_point(mn.Vector3(x, lower_bound[1], z), island_index=self.get_floor_island()))
+        floor_island = self.get_floor_island()
+        return np.array(self._env.sim.pathfinder.snap_point(mn.Vector3(x, self._floor_height, z), island_index=floor_island))
 
-    def get_random_point(self, rng: Optional[np.random.Generator] = None, min_distance: float = 0.0, max_retries: int = 100) -> np.ndarray:
-        pathfinder = self._env.sim.pathfinder
+    def get_random_point(self, rng: Optional[np.random.Generator] = None) -> np.ndarray:
+        rng = rng if rng is not None else np.random.default_rng()
         tdmap = self.get_navmesh_grid()
-
         rows, cols = np.nonzero(tdmap)
+        idx = rng.integers(len(rows))
+        z, x = maps.from_grid(rows[idx], cols[idx], tdmap.shape, pathfinder=self._env.sim.pathfinder)
+        return self._snap_to_floor(x, z)
 
-        k = 0
-
-        while k < max_retries:
-            idx = rng.integers(len(rows)) if rng is not None else np.random.randint(len(rows))
-            z, x = maps.from_grid(rows[idx], cols[idx], tdmap.shape, pathfinder=pathfinder)
-            snapped = self._snap_to_floor(x, z)
-
-            if min_distance > 0:
-                agent_state = self._env.sim.agents[0].get_state()
-                dist = np.linalg.norm(snapped - np.array(agent_state.position))
-                if dist < min_distance:
-                    continue
-            k += 1
-
-        return snapped
-    
     def get_random_rotation(self, rng: Optional[np.random.Generator] = None) -> np.ndarray:
         if rng is None:
             rng = np.random.default_rng()
@@ -369,8 +351,9 @@ class ExplorationEnv(RLEnv):
         return  obs, 0, False, {}
 
     def teleport(self, agent_state: habitat_sim.AgentState) -> tuple[dict[str, Any], float, bool, dict[str, Any]]:
+        """Observations from agent_state; its sensors at its sensor_states' world poses when it has any, else carried by its body."""
         self._elapsed_steps += 1
-        self._env.sim.agents[0].set_state(agent_state)
+        self._env.sim.agents[0].set_state(agent_state, infer_sensor_states=not agent_state.sensor_states)
         sim_obs = self._env.sim.get_sensor_observations()
         task_obs = self._env.task.sensor_suite.get_observations(
             observations=sim_obs, episode=self._env._current_episode, task=self._env.task
@@ -391,17 +374,6 @@ class ExplorationEnv(RLEnv):
     def _paint_sky(self) -> None:
         """Clears the rgb sensor to SKY_RGB; reconfiguring the sim rebuilds its sensors, so after every reconfigure."""
         self._env.sim.agents[0]._sensors["rgb"].specification().clear_color = [channel / 255.0 for channel in SKY_RGB]
-
-    def change_scene(self, scene: str) -> None:
-        with read_write(self._env._config):
-            self._env._config.simulator.scene = self._env._config.dataset.scenes_dir + "/" +  scene
-
-        self._env._sim.reconfigure(self._env._config.simulator)
-        self._paint_sky()
-        self._env.task.sensor_suite.get("bbsgt").setup_semantic_labels()
-        self._tdmap = None
-        self._gt_semantic_map_cache_key = None
-        return
 
     def get_reward_range(self):
         return (-1.0, 1.0)

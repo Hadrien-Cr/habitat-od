@@ -25,7 +25,7 @@ def evaluation_frames(scene: str, cfg: DictConfig, classes: list, out_dir: Path)
     rng = np.random.default_rng(cfg.seed)
     agent = build_agent("fbe", rng, env, habitat_cfg, frontier_agent.visibility_dist_m, str(out_dir), "planner")
     obs = env.reset(env.episodes[0], rng=rng)
-    agent.reset(env.get_agent_state(), env.get_agent_state().position[1] - env.navmesh_floor_offset())
+    agent.reset(env.get_agent_state(), env.get_agent_state().position[1] - env.navmesh_floor_offset(), env.get_pathfinder().get_bounds())
     vocabulary = resolve_classes(object_params.env_name, object_params.vocab_name)
     for step in tqdm(range(frontier_agent.steps), desc=f"test {scene}", ncols=80):
         yield step, obs["rgb"][:, :, :3], ground_truth_instances(obs, vocabulary, classes)

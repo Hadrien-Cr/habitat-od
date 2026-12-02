@@ -16,7 +16,7 @@ habitat_od_search/logs/enhanced_detector/<scene_id>/<category>/:
   a random navigable point within _POSE_RADIUS_M of the anchor, facing it up to +-_YAW_JITTER_DEG off. Every
   class-agnostic Detector.predict box of every pose's rgb is kept: its crop in collected_crops/pose<pose>_box<index>.png,
   its own region embedding in collected_features.npz.
-- Web images: the scraping section pastes IMPRINT's web-image scraper (on Bing); save_scraped_views downloads
+- Web images: with IMPRINT's web-image scraper (common/utils/scrape_images.py, on Bing), save_scraped_views downloads
   _N_SCRAPED images for the full category string and keeps each one's largest Detic box from single-class prediction
   against the main category's text embedding (Detector.predict_target; the whole image without any): its crop in
   scraped_crops/, its region embedding in scraped_features.npz, and scraped_views.png / scraped_frames.png mosaics of
@@ -38,9 +38,6 @@ Usage:
   PYTHONPATH=. python habitat_od_search/enhanced_detector.py --scene 102344094 [--category "table_lamp, TABLE LAMP-PORTER"]
 """
 import argparse
-import hashlib
-import os
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Set, Tuple
@@ -52,7 +49,6 @@ import torch
 import trimesh
 from habitat.tasks.nav.nav import NavigationEpisode  # type: ignore
 from habitat_sim.utils.common import quat_from_angle_axis
-from icrawler.builtin import BingImageCrawler
 from omegaconf import DictConfig, OmegaConf
 from scipy.cluster.vq import kmeans2
 from scipy.special import expit
@@ -64,7 +60,8 @@ from common.env_utils.object_annotations import get_all_objects
 from common.env_utils.sense import target_instances
 from common.utils.diversity_sampling import k_centroid_greedy
 from common.utils.plot_utils import centered_crop, letterboxed, make_mosaic
-from common.utils.pose_utils import yaw_to_face
+from common.utils.pose_utils import facing_rotation, yaw_to_face
+from common.utils.scrape_images import download_google_images
 from common.vision.detic import Vocabulary
 from common.vision.detector import Detector
 from habitat_od_search.hssd_rare_dataset import SceneEpisodes, load_scene_episodes, main_category, rarity_tiers
@@ -92,7 +89,6 @@ _TEXT_TEMPERATURE = 15.0
 _MAX_COLS = 15
 _N_SCRAPED = 8
 _UP = np.array([0.0, 1.0, 0.0])
-_RIGHT = np.array([1.0, 0.0, 0.0])
 _BOX_COLOR = (255, 0, 255)
 
 
@@ -139,13 +135,6 @@ def recompute_navmesh(sim: habitat_sim.Simulator, agent_radius: float, agent_hei
     settings.agent_radius, settings.agent_height = agent_radius, agent_height
     settings.include_static_objects = True
     assert sim.recompute_navmesh(sim.pathfinder, settings), "navmesh recomputation failed"
-
-
-def facing_rotation(camera: np.ndarray, target: np.ndarray, yaw_offset_deg: float) -> np.quaternion:
-    """Agent rotation whose camera at camera is yawed toward target, then by yaw_offset_deg, and pitched up/down to it."""
-    offset = target - camera
-    pitch = np.arctan2(offset[1], np.linalg.norm(offset[[0, 2]]))
-    return quat_from_angle_axis(yaw_to_face(camera, target) + np.deg2rad(yaw_offset_deg), _UP) * quat_from_angle_axis(pitch, _RIGHT)
 
 
 def camera_poses(pathfinder: habitat_sim.PathFinder, mesh: trimesh.Trimesh, floor_y: float, camera_height: float) -> List[Tuple[str, habitat_sim.AgentState]]:
@@ -366,59 +355,6 @@ def save_threshold_matches(scene_dir: Path, category: str) -> None:
             tiles.append((query_name, query_crop))
             tiles += [(f"{collected[index][0]} sim {row[index]:.3f}", collected[index][1]) for index in indices]
         make_mosaic(tiles, N_cols=_MAX_COLS, row_sizes=row_sizes).save(scene_dir / f"query_matches_thresh{threshold:.1f}.png")
-
-
-# Pasted from third_party/IMPRINT/static_baselines/utils/scrape_img.py (save_dir default dropped, icrawler imported above,
-# Bing instead of Google: icrawler's Google Images parser no longer parses Google's result pages).
-def run_crawler(query, num_images, save_folder, file_idx_offset):
-    crawler = BingImageCrawler(storage={'root_dir': save_folder})
-    crawler.crawl(keyword=query, max_num=num_images, file_idx_offset=file_idx_offset)
-
-def get_unique_count_and_remove_duplicates(save_folder):
-    unique_hashes = {}
-    files = [f for f in os.listdir(save_folder) if f.lower().endswith(('.jpg', '.jpeg', '.png'))]
-    for f in files:
-        path = os.path.join(save_folder, f)
-        try:
-            with open(path, 'rb') as file:
-                file_hash = hashlib.md5(file.read()).hexdigest()
-            if file_hash in unique_hashes:
-                os.remove(path)
-            else:
-                unique_hashes[file_hash] = path
-        except Exception as e:
-            print(f"Error processing file {f}: {e}")
-    return len(unique_hashes)
-
-def download_google_images(query, num_images, save_dir, extra_tries = 1):
-    current_path = os.getcwd()
-    query_dir = os.path.join(current_path, save_dir, query)
-    os.makedirs(query_dir, exist_ok=True)
-
-    unique_count = get_unique_count_and_remove_duplicates(query_dir)
-    file_idx_offset = unique_count
-    pbar = tqdm(total=num_images, desc=f"Downloading {query}", unit="img")
-    pbar.update(unique_count)
-
-    n_tries = 0
-    while unique_count < num_images:
-        remaining = num_images - unique_count
-        run_crawler(query, remaining, query_dir, file_idx_offset)
-        time.sleep(2)
-        new_unique_count = get_unique_count_and_remove_duplicates(query_dir)
-        pbar.update(new_unique_count - unique_count)
-
-        if new_unique_count == unique_count:
-            n_tries += 1
-            if n_tries >= extra_tries:
-                print(f"No image could be found! Aborting...")
-                return
-
-        unique_count = new_unique_count
-        file_idx_offset = unique_count
-
-    pbar.close()
-    print(f"Download complete for query: {query}! Saved at: {query_dir}")
 
 
 def largest_target_box(detector: Detector, rgb: np.ndarray, target_embedding: torch.Tensor) -> Tuple[List[int], np.ndarray]:

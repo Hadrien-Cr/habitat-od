@@ -1,16 +1,16 @@
 """Registers built dataset splits (common/utils/dataset_writers.py shape: <dataset>/<split>/<split>.json, its images in
 <dataset>/images/) with detectron2, lazily, each as <dataset folder>_<split>, e.g. procthor8_test_test or
 procthor8_V2_drop_add_object_ds, so configs name them in DATASETS.TRAIN and DATASETS.TEST: fully annotated frames as
-COCO instances, each annotation keeping its object_id, and object views (an OBJECT_DS_DIR split) as ObjectViewsDataset's
-records, their metadata's object_views set. A split's thing_classes are set once it is loaded (load_dataset)."""
+COCO instances, each annotation keeping its object_id, and a K-shot dataset's train frames their shot and federated
+fields (shot_frame_fields), and object views (an OBJECT_DS_DIR split) as ObjectViewsDataset's records. A split's thing_classes are set once it is loaded (load_dataset)."""
 import json
 from pathlib import Path
 
 from detectron2.data import DatasetCatalog, MetadataCatalog  # type: ignore
 from detectron2.data.datasets import load_coco_json  # type: ignore
 
-from common.utils.dataset_writers import IMAGES_DIR, OBJECT_DS_DIR, split_json_path
-from common.utils.object_views_dataset import ObjectViewsDataset
+from common.utils.dataset_writers import IMAGES_DIR, OBJECT_DS_DIR, TRAIN_DIR, split_json_path
+from common.utils.object_views_dataset import ObjectViewsDataset, shot_frame_fields
 from common.utils.retrieval import SegmentationStyle
 
 DATASETS_ROOT = Path("datasets")
@@ -24,11 +24,23 @@ def register_dataset(split_dir: Path) -> str:
         return name
     if split_dir.name == OBJECT_DS_DIR:
         DatasetCatalog.register(name, lambda: _object_view_records(name, json_path, images_dir))
-        MetadataCatalog.get(name).set(object_views=True)
     else:
-        DatasetCatalog.register(name, lambda: load_coco_json(str(json_path), str(images_dir), name, extra_annotation_keys=["object_id"]))
+        load_records = _train_frame_records if split_dir.name == TRAIN_DIR else _frame_records
+        DatasetCatalog.register(name, lambda: load_records(name, json_path, images_dir))
         MetadataCatalog.get(name).set(json_file=str(json_path), image_root=str(images_dir), evaluator_type="coco")
     return name
+
+
+def _frame_records(name: str, json_path: Path, images_dir: Path) -> list:
+    return load_coco_json(str(json_path), str(images_dir), name, extra_annotation_keys=["object_id"])
+
+
+def _train_frame_records(name: str, json_path: Path, images_dir: Path) -> list:
+    """_frame_records with their images' shot_frame_fields, which load_coco_json leaves out."""
+    records = _frame_records(name, json_path, images_dir)
+    images = {image["id"]: image for image in json.loads(json_path.read_text())["images"]}
+    class_ids = MetadataCatalog.get(name).thing_dataset_id_to_contiguous_id
+    return [{**record, **shot_frame_fields(images[record["image_id"]], class_ids)} for record in records]
 
 
 def _object_view_records(name: str, json_path: Path, images_dir: Path) -> list:

@@ -664,6 +664,22 @@ def centered_crop(image: np.ndarray, center: np.ndarray, size: int) -> np.ndarra
     return image[row0:row0 + size, col0:col0 + size]
 
 
+_CONTEXT_CROP_SCALE = 3
+_MIN_CONTEXT_CROP = 128
+
+
+def boxes_in_context(rgb: np.ndarray, colored_boxes: list[tuple[list[float], tuple[int, int, int]]], size: int) -> np.ndarray:
+    """rgb's square window around colored_boxes' (xywh box, color) union, _CONTEXT_CROP_SCALE times its longer side (at
+    least _MIN_CONTEXT_CROP, at most rgb's shorter side), each box outlined in its color, resized to size x size."""
+    corners = np.array([[x, y, x + w, y + h] for (x, y, w, h), _ in colored_boxes])
+    (x0, y0), (x1, y1) = corners[:, :2].min(axis=0), corners[:, 2:].max(axis=0)
+    window = int(min(max(_CONTEXT_CROP_SCALE * max(x1 - x0, y1 - y0), _MIN_CONTEXT_CROP), *rgb.shape[:2]))
+    image = rgb.copy()
+    for (x, y, w, h), color in colored_boxes:
+        cv2.rectangle(image, (int(x), int(y)), (int(x + w), int(y + h)), color, max(1, window // 150))
+    return cv2.resize(centered_crop(image, np.array([(y0 + y1) / 2, (x0 + x1) / 2]), window), (size, size))
+
+
 def letterboxed(image: np.ndarray, width: int, height: int) -> np.ndarray:
     """image scaled to fit within (width, height) without distorting its aspect ratio, centered on black bars."""
     scale = min(width / image.shape[1], height / image.shape[0])

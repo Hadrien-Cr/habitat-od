@@ -5,10 +5,9 @@ does, its navmesh recomputed (ProcTHOR-hab ships none) and its objects labelled 
 1000 + class_id semantic ids. The recomputed navmesh also covers the roof; every agent run starts from the same
 start_state on the floor island.
 
-Needs ProcTHOR-hab under HABITAT_DATA/scene_datasets/ai2thor-hab.
+Needs ProcTHOR-hab under HABITAT_DATA/scene_datasets/ai2thor-hab and common/env_utils/procthor_hab_fixed.py's dataset.
 """
 
-import os
 from typing import Tuple
 
 import habitat_sim
@@ -16,8 +15,9 @@ import magnum as mn
 import numpy as np
 
 from common.env_utils.env_base import SKY_RGB, navmesh_floor_offset
-from common.env_utils.lighting import AI2THOR_BRIGHT_LIGHTS
-from common.env_utils.object_annotations import PROCTHOR_ROOT, ObjectAnnotation, resolve_classes, setup_semantic_labels
+from common.env_utils.env_registry import resolve_env
+from common.env_utils.lighting import procthor_lights
+from common.env_utils.object_annotations import ObjectAnnotation, resolve_classes, setup_semantic_labels
 from common.hybrid_exploration.exploration_map import MapConfig
 from common.utils.pose_utils import quaternion_from_rpy
 from common.utils.projection_utils import DepthCamera
@@ -26,7 +26,7 @@ SCENE_ID = "ProcTHOR-Train-0"
 ENV_NAME = "ProcTHOR-hab"
 VOCAB_NAME = "PROCTHOR100"
 CLASSES = resolve_classes(ENV_NAME, VOCAB_NAME)
-DATASET_CONFIG = os.path.join(PROCTHOR_ROOT, "ai2thor-hab.scene_dataset_config.json")
+DATASET_CONFIG = resolve_env(ENV_NAME)
 HFOV_DEG = 90.0
 CAMERA_HEIGHT = 1.0
 DEPTH_CAMERA = DepthCamera(hfov=HFOV_DEG, min_depth=0.1, max_depth=16.0)
@@ -71,7 +71,7 @@ def procthor_sim(scene_id: str = SCENE_ID) -> Tuple[habitat_sim.Simulator, Objec
     backend_cfg.scene_id = scene_id
     backend_cfg.enable_physics = True
     sim = habitat_sim.Simulator(habitat_sim.Configuration(backend_cfg, [_agent_config()]))
-    sim.set_light_setup(AI2THOR_BRIGHT_LIGHTS)
+    sim.set_light_setup(procthor_lights(scene_id))
     nav_settings = habitat_sim.NavMeshSettings()
     nav_settings.set_defaults()
     nav_settings.include_static_objects = True

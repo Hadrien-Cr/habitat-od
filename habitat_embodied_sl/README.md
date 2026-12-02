@@ -100,11 +100,19 @@ come from, out of it; they belong with the code that builds them (`common/env_ut
   ground truth (`segmentation_tile`) are read back and drawn on its rgb, tile for tile, to the record's `predictions_mosaic.jpg` and `ground_truth_mosaic.jpg`
   (`save_step_mosaics`, 5 tiles per row; split into `<name>_<part>.jpg` of at most 32 rows each).
 - (1.6) **Ground truth:** the step's ground-truth instances come from the `bbsgt` sensor, filtered by
-  `object_params.min_area_fraction` (box area ≥ 5e-4 of the frame's pixels) and `filter_low_visibility`/`min_mesh_visibility_fraction`
-  (`mesh_visibility_fraction`: the mask's area counted in square tiles 1% of the frame's width a side, every tile it touches,
-  clipped to the mask's bounding rectangle, over the object's largest box face projected at the mask's mean depth),
-  and remapped to the kept classes. They don't affect the map; they are kept RLE-encoded, with their object id and
-  visibility fraction, for recovery (5.3).
+  `object_params.min_area_fraction` (box area ≥ 5e-4 of the frame's pixels) and `filter_low_visibility`, which keeps
+  an instance when both hold (`VisibilityFilter`):
+  - `mesh_visibility_fraction` ≥ `min_mesh_visibility_fraction` (0.2), the gap to the object's best view: the mask's area
+    counted in square tiles 1% of the frame's width a side, every tile it touches, clipped to the mask's bounding
+    rectangle, over the object's largest box face projected at the mask's mean depth. Occlusion, a crop by the frame's
+    border and a grazing angle all lower it;
+  - `occlusion` ≤ `max_occlusion` (0.5), the blocked pixels: over the object's world render box projected into the
+    frame and clipped to it, the share of the pixels whose ray meets the box where depth lies more than 1 cm
+    (`OCCLUSION_MARGIN_M`) nearer than the depth the ray enters the box at (`entry_depths`, a lower bound of the
+    object's own depth); depth clipped to the sensor's range counts as no return.
+
+  They are remapped to the kept classes. They don't affect the map; they are kept RLE-encoded, with their object id,
+  visibility fraction and occlusion, for recovery (5.3).
 - (1.7) **Stop** when the agent returns `stop`: when its last 3 steps all collided (`HybridConfig.max_successive_collisions`)
   or it gets stuck (no net translation over the last 25 steps, positions within 0.1 m; `BaseExplorationAgent.is_stuck`,
   logged as a warning), or the planner finds no heading that gets closer to the goal -- or when
@@ -147,7 +155,11 @@ recorded fusion one (`ConceptGraphConfig`, in `scene.json`).
 
 - (3.1) **Raytrace:** project every resolved object into every stored frame. Each depth pixel is back-projected and takes
   the object of the nearest resolved point within 2.5 cm. An object counts as visible in a frame if it gets ≥ 5e-4
-  (`_MIN_RAYTRACED_FRACTION`) of the frame's pixels and its `mesh_visibility_fraction` is ≥ the collection config's `object_params.min_mesh_visibility_fraction` (0.2), the one the ground truth is filtered with (1.6).
+  (`_MIN_RAYTRACED_FRACTION`) of the frame's pixels and passes the collection config's `VisibilityFilter`, the one the
+  ground truth is filtered with (1.6): its `mesh_visibility_fraction` ≥ `object_params.min_mesh_visibility_fraction`
+  (0.2) and its `occlusion` ≤ `object_params.max_occlusion` (0.5), both taking the world-axis-aligned box of its
+  resolved points for its mesh's, occlusion's grown by the 2.5 cm raytrace radius on every side so the object's own
+  pixels never count as in front of it.
 - (3.2) **Detection rate:** the share of the frames showing the object in which it was actually detected.
   Objects under 0.1 (`min_detection_rate`) are dropped, which removes spurious one-off detections while keeping large
   objects seen up close, like a counter top that fills the view and is detected in few of the frames showing it.
@@ -315,7 +327,7 @@ about 0.3 GB per 1,000-step train scene), lossless so a build from it is a build
 | `detections/<frame>.npz` | each train step's detector instances: every field as an array, its masks' RLE counts (`mask_counts`, `mask_size`) |
 | `fused_objects.npz` | the fused `ConceptGraphObject`s: points, per-point detection counts, region features, objectness, detection counts and detected frames, ragged fields concatenated with `point_offsets` / `frame_offsets` |
 | `scene.json` | the scene name and its depth camera; written last, it marks the record complete |
-| `ground_truth_objects.npz`, `ground_truth_views.json` | a train scene's annotated objects (class, mesh box, object id), and every recorded frame's ground truth (1.6: frame, object id, class, visibility, RLE mask) |
+| `ground_truth_objects.npz`, `ground_truth_views.json` | a train scene's annotated objects (class, mesh box, object id), and every recorded frame's ground truth (1.6: frame, object id, class, visibility, occlusion, RLE mask) |
 | `map_grid.npz` | a train scene's `MapGrid`, the grid `predictions.json`'s footprints and the top-down maps are drawn on |
 | `ground_truth.json` | a train scene's annotated objects on that grid (4.6), its `navigable` the simulator's navmesh; the build writes it to `<scene>/ground_truth.json` |
 | `ground_truth_mesh.glb` | a train scene's mesh (stage and placed objects, `scene_world_mesh`), which the build casts line-of-sight rays against to drop unobservable annotated objects from `ground_truth.json` (4.6) |
@@ -347,7 +359,7 @@ folder `images/planner/` (6.1), and `scene.json` (the scene name), written last;
 | `meta_arch.py` | `CustomFT_Detic`, Detic's `CustomRCNN` registered as a `META_ARCHITECTURE` for fine-tuning its ROI heads on a train variant's `ObjectViewsDataset`, on the proposals of a frozen teacher copy of the checkpoint's backbone and proposal generator; trained by `main.py` |
 | `main.py` | the fine-tuning of `CustomFT_Detic` on the train split its config names in `DATASETS.TRAIN`, scored on its `DATASETS.TEST` (optimizer: Detic's, honoring `SOLVER.OPTIMIZER` and `SOLVER.BACKBONE_MULTIPLIER`; training frames resized and flipped as `INPUT.MIN_SIZE_TRAIN` and `INPUT.RANDOM_FLIP` say), into `logs/<--run-name, or the config-file stem>/`: `results.json` (last and best evaluation), `metrics.png`, `vocabulary_tsne.png`, `class_ap.png` (per-class AP50 at each evaluation, written in its cell), `vocabulary_similarity.png` (the classes' CLIP cosine similarity × 100, written in its cell), `class_table.csv` (per class: training objects and views, test instances, first, best and last AP50), `box_areas.png` (train and test box sizes), confusion matrices |
 | `config/r50_detic.yaml` | `CustomFT_Detic` on Detic's R50 checkpoint (`Detic_LCOCOI21k_CLIP_R5021k_640b32_4x_ft4x_max-size.pth`), whose FrozenBN backbone the adaptation baselines adapt: the source model, base of every `r50_*` config, its `DATASETS.TEST` procthor8's test set (whose classes are the training classes), its `V4_full` train frames and NYU Depth V2 (`nyu_common_frequent`) |
-| `config/r50_procthor8_embodied_sl.yaml`, `config/r50_procthor8_embodied_sl_{V1_pseudo,V2_drop_add,V3_cls_box_drop_add,V4_full}.yaml` | the reference fine-tune: AdamW 1e-4, the student backbone at × 0.1, training frames at the test scale (800) and never flipped, seed 0, 1,000 iterations evaluated every 500, only `model_final.pth` saved; one config per variant dataset, naming its split in `DATASETS.TRAIN`. Object views are drawn class-balanced (`balanced_loader`), `V4_full`'s frames uniformly (detectron2's train loader) |
+| `config/r50_procthor8_embodied_sl.yaml`, `config/r50_procthor8_embodied_sl_{V1_pseudo,V2_drop_add,V3_cls_box_drop_add,V4_full}.yaml` | the reference fine-tune: AdamW 1e-4, the student backbone at × 0.1, training frames at the test scale (800) and never flipped, seed 0, 1,000 iterations evaluated every 500, only `model_final.pth` saved; one config per variant dataset, naming its split in `DATASETS.TRAIN`. Object views are drawn class-balanced, every object of a class as likely whatever its number of views (`balanced_loader`), `V4_full`'s frames uniformly (detectron2's train loader). `DATASETS.SHOTS`, `VIEWS` and `SHOT_SEED` cut object views to a K-shot subset (`object_views_dataset.py`'s `ShotDraw`; 0: all) |
 | `config/r50_procthor8_embodied_sl_V4_full_bgneg.yaml` | `V4_full` with Detic's own `DeticCascadeROIHeads`, which also train on background proposals, instead of `PositiveOnlyDeticCascadeROIHeads`: a training setting, sound only where every object of a frame is labelled |
 | `mean_teacher.py`, `config/r50_procthor8_unsup_mean_teacher.yaml` | the Mean-Teacher baseline on the reference's settings: `main.py`'s training with its labels replaced by a moving-average teacher's detections (score ≥ 0.5) on the `V3_cls_box_drop_add` variant's frames, the student trained on a photometrically augmented copy, the teacher (momentum 0.999) evaluated and reported, into `logs/<--run-name, or the config-file stem>/` |
 | `DATASETS.TEST` (`main.py`, `adapt.py`, `mean_teacher.py`) | the registered splits a run scores (`common/env_utils/dataset_registry.py`, `<run_name>_<split>`): `adapt.py` once, `main.py` and `mean_teacher.py` the first at every evaluation and every one at the last only (their initial scores are the source model's), each in its own vocabulary: the classifier is reset to the split's class names' CLIP embeddings, then back to the training classes, the first's. Logged as `<split>/<task>/...` in `metrics.json` (tasks `AP`, `class_AP`, `tide`, `AP_OCPP`, `class_AP_OCPP`, `tide_OCPP`), and under the first's results in `results.json` |

@@ -142,7 +142,7 @@ CLASS_LABELS_HSSD400 = [
 ]
 
 CLASS_LABELS_HSSD80 = [
-    "alarm_clock", "animal", "bathtub", "bed", "bench", "bicycle", "blender", "book",
+    "alarm_clock", "bathtub", "bed", "bench", "bicycle", "blender", "book",
     "bottle", "bowl", "breadbin", "cabinet", "camera", "candle", "car", "carpet",
     "ceiling_lamp", "chair", "chest_of_drawers", "clothing", "coffee_maker", "colander",
     "couch", "counter", "curtain", "cushion", "dishwasher", "door", "drinkware", "earphone",
@@ -258,6 +258,15 @@ CLASS_LABELS_PROCTHOR30 = [
     "alarm clock", "arm chair", "basket ball", "bed", "bowl", "box", "candle", "chair", "counter top", "desk lamp",
     "dining table", "dresser", "floor lamp", "fridge", "garbage can", "house plant", "laptop", "lettuce", "pillow", "plunger",
     "shelving unit", "sink", "soap bottle", "sofa", "statue", "television", "toilet", "tv stand", "vase", "window",
+]
+
+# HSSD30: the 30 HSSD80 object classes at least 20 cm long and 10 cm thick most placed in HSSD-HAB's train and val
+# scenes (common/env_utils/filter.py), PROCTHOR30's counterpart; none of the 40 most placed is too small, so its 30 most placed
+HSSD30_VOCAB = "HSSD30"
+CLASS_LABELS_HSSD30 = [
+    "bed", "book", "bottle", "cabinet", "candle", "carpet", "ceiling_lamp", "chair", "chest_of_drawers", "clothing",
+    "couch", "counter", "curtain", "cushion", "drinkware", "mirror", "picture", "plate", "potted_plant", "shelves",
+    "stool", "table", "table_lamp", "toilet", "toiletry", "tree", "tv", "vase", "wall_lamp", "wardrobe",
 ]
 
 PROCTHOR_NATIVE_TO_CLASS = {
@@ -416,6 +425,7 @@ for vocab_name, labels in HSSD400_VOCAB_REGISTRY:
     VOCABULARIES[vocab_name] = (labels, HSSD400_TO_VOCAB[vocab_name], make_colors(len(labels), seed=0, ctype=0))
 VOCABULARIES[PROCTHOR_NATIVE_VOCAB] = (CLASS_LABELS_PROCTHOR100, None, make_colors(len(CLASS_LABELS_PROCTHOR100), seed=0, ctype=0))
 VOCABULARIES[PROCTHOR30_VOCAB] = (CLASS_LABELS_PROCTHOR30, None, make_colors(len(CLASS_LABELS_PROCTHOR30), seed=0, ctype=0))
+VOCABULARIES[HSSD30_VOCAB] = (CLASS_LABELS_HSSD30, None, make_colors(len(CLASS_LABELS_HSSD30), seed=0, ctype=0))
 
 for vocab_name, (class_labels, _, colors) in VOCABULARIES.items():
     meta = MetadataCatalog.get(vocab_name)

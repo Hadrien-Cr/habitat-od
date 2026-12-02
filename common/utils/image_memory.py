@@ -7,6 +7,7 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
+from common.env_utils.visibility_utils import VisibilityFilter
 from common.utils.projection_utils import DepthCamera, ResolvedObjects, nearest_resized
 
 
@@ -17,30 +18,30 @@ class Frame:
     pose: np.ndarray
 
 
-def raytrace_frames(resolved_objects: ResolvedObjects, frames: Dict[int, Frame], camera: DepthCamera, min_mesh_visibility_fraction: float) -> Dict[int, Tuple[torch.Tensor, torch.Tensor, torch.Tensor]]:
-    """{frame id: (masks, ids, classes)} of the resolved objects raytraced in each frame at least min_mesh_visibility_fraction visible."""
+def raytrace_frames(resolved_objects: ResolvedObjects, frames: Dict[int, Frame], camera: DepthCamera, visibility_filter: VisibilityFilter) -> Dict[int, Tuple[torch.Tensor, torch.Tensor, torch.Tensor]]:
+    """{frame id: (masks, ids, classes)} of the resolved objects raytraced in each frame that visibility_filter keeps."""
     return {
-        frame_id: raytraced[:3] for frame_id, raytraced in raytrace_frame_points(resolved_objects, frames, camera, min_mesh_visibility_fraction).items()
+        frame_id: raytraced[:3] for frame_id, raytraced in raytrace_frame_points(resolved_objects, frames, camera, visibility_filter).items()
     }
 
 
 def raytrace_frame_points(
-    resolved_objects: ResolvedObjects, frames: Dict[int, Frame], camera: DepthCamera, min_mesh_visibility_fraction: float,
+    resolved_objects: ResolvedObjects, frames: Dict[int, Frame], camera: DepthCamera, visibility_filter: VisibilityFilter,
 ) -> Dict[int, Tuple[torch.Tensor, torch.Tensor, torch.Tensor, Dict[int, np.ndarray]]]:
     """{frame id: (masks, ids, classes, {id: hit point indices})} of raytrace_frames' objects (ResolvedObjects.visible_object_points)."""
     return {
         frame_id: resolved_objects.visible_object_points(
-            frame.depth, frame.pose, camera.hfov, camera.min_depth, camera.max_depth, min_mesh_visibility_fraction=min_mesh_visibility_fraction,
+            frame.depth, frame.pose, camera.hfov, camera.min_depth, camera.max_depth, visibility_filter=visibility_filter,
         )
         for frame_id, frame in tqdm(frames.items(), desc="raytracing", ncols=80)
     }
 
 
-def object_views(resolved_objects: ResolvedObjects, frames: Dict[int, Frame], camera: DepthCamera, min_mesh_visibility_fraction: float) -> Dict[int, Dict[int, Tuple[np.ndarray, np.ndarray]]]:
-    """{object id: {frame id: (rgb, raytraced mask resized to rgb)}} of every frame showing each resolved object at least
-    min_mesh_visibility_fraction visible."""
+def object_views(resolved_objects: ResolvedObjects, frames: Dict[int, Frame], camera: DepthCamera, visibility_filter: VisibilityFilter) -> Dict[int, Dict[int, Tuple[np.ndarray, np.ndarray]]]:
+    """{object id: {frame id: (rgb, raytraced mask resized to rgb)}} of every frame showing each resolved object as
+    visibility_filter keeps it."""
     views = defaultdict(dict)
-    for frame_id, (masks, ids, _) in raytrace_frames(resolved_objects, frames, camera, min_mesh_visibility_fraction).items():
+    for frame_id, (masks, ids, _) in raytrace_frames(resolved_objects, frames, camera, visibility_filter).items():
         rgb = frames[frame_id].rgb
         for mask, object_id in zip(masks, ids.tolist()):
             views[object_id][frame_id] = (rgb, nearest_resized(mask, rgb.shape[:2]).numpy())

@@ -72,6 +72,10 @@ PYTHONPATH=. python -m pytest tests
 ```bash
 # HSSD scene data & ObjectNav dataset
 git clone git@hf.co:datasets/hssd/hssd-hab $HABITAT_DATA/scene_datasets/hssd-hab
+# HSSD-HAB as the code renders it (common/env_utils/hssd_hab_linear.py): its scene instances set to the linear color
+# workflow and lit by common/env_utils/lighting.py's hssd_lights, written next to it as hssd-hab-linear/ (~1 MB), which
+# env_registry.py resolves HSSD-HAB to
+PYTHONPATH=. python common/env_utils/hssd_hab_linear.py
 # download https://www.dropbox.com/scl/fi/n5m00eoydfedi0de1nh34/objectnav_hssd-hab_v0.2.5.zip?rlkey=zvosfrxu99si8xkfmkd623b4s&dl=0
 # into $HABITAT_DATA/datasets/objectnav/hssd-hab, then:
 unzip $HABITAT_DATA/datasets/objectnav/hssd-hab/objectnav_hssd-hab_v0.2.5.zip -d $HABITAT_DATA/datasets/objectnav/hssd-hab
@@ -80,6 +84,12 @@ unzip $HABITAT_DATA/datasets/objectnav/hssd-hab/objectnav_hssd-hab_v0.2.5.zip -d
 ```bash
 # ProcTHOR scene data (ProcTHOR-hab): the code reads $HABITAT_DATA/scene_datasets/ai2thor-hab/ai2thor-hab/, the repo's own subfolder
 git clone git@hf.co:datasets/hssd/ai2thor-hab $HABITAT_DATA/scene_datasets/ai2thor-hab
+# ProcTHOR-hab as the code renders it (common/env_utils/procthor_hab_fixed.py): its uncompressed object glbs with their
+# materials fixed and stray export triangles dropped, its stage glbs with their colors made linear, and its ProcTHOR scene instances (the only ones its lights are fit to; iTHOR, RoboTHOR and ArchitecTHOR are left out) set to Unity's linear color
+# workflow, written next to it as ai2thor-hab-fixed/ (~18 GB), which env_registry.py resolves ProcTHOR-hab to; its lights
+# come from common/env_utils/procthor_lights.json and procthor_light_fit.json (both committed).
+huggingface-cli download hssd/ai2thor-hab --repo-type dataset --include "ai2thorhab-uncompressed/*" --local-dir $HABITAT_DATA/scene_datasets/ai2thor-hab  # its objects' uncompressed glbs (1.1 GB; gated: accept the dataset's terms, then huggingface-cli login)
+PYTHONPATH=. python common/env_utils/procthor_hab_fixed.py
 # Optional, not read by this repo: ProcTHOR ObjectNav episodes. Download
 # https://www.dropbox.com/scl/fi/noizniosf3sjaolq54a6v/objectnav_procthor-hab_v0.2.5.zip?rlkey=g5q3mmpin8fqu66jqrkfqsy6l&e=1&dl=0
 # into $HABITAT_DATA/datasets/objectnav/procthor-hab, then:

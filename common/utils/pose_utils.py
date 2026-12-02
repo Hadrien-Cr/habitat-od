@@ -26,6 +26,13 @@ def yaw_to_face(position, target):
     return math.atan2(-direction[0], -direction[2])
 
 
+def facing_rotation(camera: np.ndarray, target: np.ndarray, yaw_offset_deg: float = 0.0) -> np.quaternion:
+    """Agent rotation whose camera at camera is yawed toward target, then by yaw_offset_deg, and pitched up/down to it."""
+    offset = target - camera
+    pitch = np.arctan2(offset[1], np.linalg.norm(offset[[0, 2]]))
+    return quat_from_angle_axis(yaw_to_face(camera, target) + np.deg2rad(yaw_offset_deg), np.array([0.0, 1.0, 0.0])) * quat_from_angle_axis(pitch, np.array([1.0, 0.0, 0.0]))
+
+
 def rpy_from_quaternion(q):
     w, x, y, z = q.w, q.x, q.y, q.z
     

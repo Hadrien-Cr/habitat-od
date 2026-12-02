@@ -32,6 +32,22 @@ def get_obj_from_id(sim: habitat_sim.Simulator,obj_id: int,):
 def object_shortname_from_handle( object_handle: str) -> str:
     return object_handle.split("/")[-1].split(".")[0].split("_:")[0].split("_")[0]
 
+
+_MAIN_FLOOR_MIN_AREA_SHARE = 0.25  # of the largest island's: furniture tops and stray pieces below the floor are smaller
+_STOREY_SLACK_M = 0.5
+
+
+def main_floor(pathfinder: habitat_sim.PathFinder) -> tuple[int, float]:
+    """(index, height of its lowest vertex) of the main floor's navmesh island: of the islands at least
+    _MAIN_FLOOR_MIN_AREA_SHARE of the largest's area, the largest on the lowest storey. Not the largest island, which in
+    ProcTHOR-hab is the roof the navmesh also covers, nor the navmesh's lowest point, on a stray island in some HSSD-HAB houses."""
+    heights = {island: min(vertex[1] for vertex in pathfinder.build_navmesh_vertices(island)) for island in range(pathfinder.num_islands)}
+    largest = max(pathfinder.island_area(island) for island in heights)
+    large = [island for island in heights if pathfinder.island_area(island) >= _MAIN_FLOOR_MIN_AREA_SHARE * largest]
+    lowest = min(heights[island] for island in large)
+    island = max((island for island in large if heights[island] <= lowest + _STOREY_SLACK_M), key=pathfinder.island_area)
+    return island, heights[island]
+
 @registry.register_sensor(name="position_sensor")
 class AgentPositionSensor(habitat.Sensor):
     def __init__(self, sim, config, **kwargs: Any):
@@ -98,8 +114,8 @@ class ColoredTDMapSensor(habitat.Sensor):
         scene = self._sim.habitat_config.scene
         if self._cached_scene != scene:
             pathfinder = self._sim.pathfinder
-            lower_bound, _ = pathfinder.get_bounds()
-            tdmap = pathfinder.get_topdown_view(meters_per_pixel=self._GROUND_FLOOR_MPP, height=lower_bound[1])
+            _, floor_height = main_floor(pathfinder)
+            tdmap = pathfinder.get_topdown_view(meters_per_pixel=self._GROUND_FLOOR_MPP, height=floor_height)
             colored = np.full((*tdmap.shape, 3), 40, dtype=np.uint8)
             colored[tdmap == 1] = (210, 210, 210)
             self._base_map = Image.fromarray(colored).convert("RGB")

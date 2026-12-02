@@ -405,6 +405,7 @@ class ObjectDetectorGTSensorConfig(LabSensorConfig):
     min_area_fraction: float = 5e-4
     filter_low_visibility: bool = True
     min_mesh_visibility_fraction: float = 0.2
+    max_occlusion: float = 0.5
     # Allow-list of classes to keep; None/empty keeps every class (except "unknown", always dropped).
     filter_classes: Optional[List[str]] = None
 
@@ -1497,6 +1498,7 @@ class SimulatorSensorConfig(HabitatBaseConfig):
 @dataclass
 class SimulatorCameraSensorConfig(SimulatorSensorConfig):
     hfov: int = 90  # horizontal field of view in degrees
+    near: float = 0.01  # near clipping plane in meters, habitat_sim.CameraSensorSpec's default
     sensor_subtype: str = "PINHOLE"
     noise_model: str = "None"
     noise_model_kwargs: Dict[str, Any] = field(default_factory=dict)

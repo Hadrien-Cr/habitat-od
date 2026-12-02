@@ -6,6 +6,7 @@ from typing import Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 import open3d as o3d
+import quaternion
 import torch
 import torch.nn.functional as F
 import trimesh
@@ -14,7 +15,7 @@ from detectron2.structures import Instances
 from scipy import ndimage
 from scipy.spatial.kdtree import KDTree
 
-from common.env_utils.visibility_utils import mesh_visibility_fraction
+from common.env_utils.visibility_utils import ConvexShape, VisibilityFilter, box_shape, mesh_visibility_fraction, occlusion, unclipped_depth
 
 log = logging.getLogger(__name__)
 
@@ -296,13 +297,13 @@ class ResolvedObjects:
         return self
 
     def visible_objects(
-        self, depth, pose, hfov, min_depth, max_depth, *, min_mesh_visibility_fraction: float = 0.2
+        self, depth, pose, hfov, min_depth, max_depth, *, visibility_filter: VisibilityFilter
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Masks, ids and classes of the resolved objects seen in depth from pose, dropping those below min_mesh_visibility_fraction."""
-        return self.visible_object_points(depth, pose, hfov, min_depth, max_depth, min_mesh_visibility_fraction=min_mesh_visibility_fraction)[:3]
+        """Masks, ids and classes of the resolved objects seen in depth from pose, those visibility_filter keeps."""
+        return self.visible_object_points(depth, pose, hfov, min_depth, max_depth, visibility_filter=visibility_filter)[:3]
 
     def visible_object_points(
-        self, depth, pose, hfov, min_depth, max_depth, *, min_mesh_visibility_fraction: float = 0.2
+        self, depth, pose, hfov, min_depth, max_depth, *, visibility_filter: VisibilityFilter
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, Dict[int, np.ndarray]]:
         """visible_objects' masks, ids and classes, and {id: indices of the object's resolved points its mask's pixels hit}."""
         if len(self.resolved_points) == 0:
@@ -311,9 +312,14 @@ class ResolvedObjects:
         projected_points = project_batch_masks(depth, pose, hfov=hfov, min_depth=min_depth, max_depth=max_depth).numpy()
         nearest_points = self.kdtree.query(projected_points, distance_upper_bound=self.raytrace_radius, k=1, workers=_KDTREE_WORKERS)[1]
         resolved_masks, resolved_ids, resolved_classes = self._object_masks(nearest_points, depth.shape)
+        frame_depth, pose = unclipped_depth(depth, min_depth, max_depth), np.asarray(pose)
+        camera_position, camera_rot = pose[:3, 3], quaternion.from_rotation_matrix(pose[:3, :3])
         kept = [
             idx for idx, (mask, object_id) in enumerate(zip(resolved_masks, resolved_ids))
-            if mesh_visibility_fraction(self.object_dimensions(object_id), mask.numpy(), np.asarray(depth), hfov) >= min_mesh_visibility_fraction
+            if visibility_filter.keeps(
+                mesh_visibility_fraction(self.object_dimensions(object_id), mask.numpy(), np.asarray(depth), hfov),
+                occlusion(self.object_box(object_id), frame_depth, camera_position, camera_rot, hfov),
+            )
         ]
         if not kept:
             return torch.Tensor(), torch.Tensor(), torch.Tensor(), {}
@@ -335,6 +341,12 @@ class ResolvedObjects:
     def object_dimensions(self, object_id: int) -> np.ndarray:
         """World-axis-aligned extent of one resolved object's points, the stand-in for its mesh AABB in mesh_visibility_fraction."""
         return np.ptp(self.resolved_object_points(object_id), axis=0)
+
+    def object_box(self, object_id: int) -> ConvexShape:
+        """World-axis-aligned box of one resolved object's points grown by raytrace_radius, the stand-in for its mesh's in
+        occlusion: its mask takes pixels up to raytrace_radius from its points, which must not count as in front of it."""
+        points = self.resolved_object_points(object_id)
+        return box_shape((points.min(axis=0) + points.max(axis=0)) / 2, np.ptp(points, axis=0) + 2 * self.raytrace_radius, np.eye(3))
 
     def resolved_object_points(self, object_id: int) -> np.ndarray:
         return self.resolved_points[self.resolved_infos[:, 1] == object_id]

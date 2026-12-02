@@ -50,7 +50,7 @@ from omegaconf import DictConfig, OmegaConf
 from common.env_utils.object_annotations import PROCTHOR100_SIZES_PATH, class_size_ranges, vocabulary_classes
 from common.utils.coco_utils import write_json
 from common.utils.concept_graph import ResolveConfig, classify, keep_foreground, object_size_ranges, resolve, subset_class_scores
-from common.utils.dataset_writers import FULL_FRAMES, OBJECT_DS_DIR, VARIANTS, collection_root, flush_scene, split_writer
+from common.utils.dataset_writers import FULL_FRAMES, OBJECT_DS_DIR, TRAIN_DIR, VARIANTS, collection_root, flush_scene, split_writer
 from common.utils.eval_utils import (
     GROUND_TRUTH_JSON, PREDICTIONS_JSON, GroundTruthObjects, ResolvedDetections, matched_ground_truth, navigable_viewpoints,
     observable_ground_truth, predictions_dataset, restricted_scene_dataset, save_box_wireframes, save_topdowns, semantic_topdown,
@@ -80,11 +80,11 @@ def mosaic_max_rows(args: argparse.Namespace) -> Optional[int]:
 def resolve_and_classify(raw: RawScene, detector: Detector, cfg: DictConfig, size_ranges: Dict[int, Dict[str, tuple]]) -> ResolvedObjects:
     """raw's fused objects resolved with cfg's resolve parameters, the foreground ones kept and classified among the
     detector's classes their size fits, those whose class is none of cfg's left out and the others' scores cut to cfg's."""
-    resolve_config, min_mesh_visibility_fraction = ResolveConfig(**cfg.resolve), raw.min_mesh_visibility_fraction
+    resolve_config = ResolveConfig(**cfg.resolve)
     resolved, sources = resolve(raw.fused_objects, raw.config.downsample_voxel_size, resolve_config)
-    raytraced = raytrace_frames(resolved, raw.frames, raw.camera, min_mesh_visibility_fraction)
+    raytraced = raytrace_frames(resolved, raw.frames, raw.camera, raw.visibility_filter)
     scores = keep_foreground(resolved, sources, raytraced, resolve_config.min_detection_rate)
-    classify(resolved, scores, object_views(resolved, raw.frames, raw.camera, min_mesh_visibility_fraction), detector, size_ranges)
+    classify(resolved, scores, object_views(resolved, raw.frames, raw.camera, raw.visibility_filter), detector, size_ranges)
     return resolved.classified(subset_class_scores(resolved.resolved_logits, class_id_mapping(list(detector.classes), list(cfg.classes))))
 
 
@@ -103,7 +103,7 @@ class SceneRecovery:
 def scene_recovery(resolved: ResolvedObjects, raw: RawScene, cfg: DictConfig) -> SceneRecovery:
     """The views retrieved of the resolved, classified objects, with what recovering them from raw's ground truth needs."""
     selection = ViewSelection(**cfg.retrieval)
-    retrieved = retrieve_resolved_views(resolved, raw.frames, raw.camera, raw.min_mesh_visibility_fraction, selection)
+    retrieved = retrieve_resolved_views(resolved, raw.frames, raw.camera, raw.visibility_filter, selection)
     annotation = GroundTruthAnnotation(raw.ground_truth, raw.ground_truth_views)
     return SceneRecovery(retrieved_views(resolved, raw.frames, *retrieved), matched_ground_truth(resolved, raw.ground_truth), annotation, raw.frames, selection)
 
@@ -181,7 +181,7 @@ def write_variant(raw: RawScene, resolved: ResolvedObjects, scene_views: Dict[st
     style, root = SegmentationStyle.of(cfg.classes), collection_root(cfg)
     if cfg.variant == FULL_FRAMES:
         view_rgbs = {view.frame_id: view.rgb for views in scene_views.values() for view in views}
-        split_writer(root / "train", cfg).write_scene(raw.scene, annotated_frames(view_rgbs, raw.ground_truth_views))
+        split_writer(root / TRAIN_DIR, cfg).write_scene(raw.scene, annotated_frames(view_rgbs, raw.ground_truth_views))
         return
     views = scene_views[cfg.variant]
     highlighted = recovered_objects(scene_views[VARIANTS[0]], views)

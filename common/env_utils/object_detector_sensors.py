@@ -12,11 +12,19 @@ from detectron2.structures import Boxes, Instances
 
 from common.env_utils import object_annotations
 from common.env_utils.object_annotations import ObjectAnnotation
-from common.env_utils.visibility_utils import mesh_visibility_fraction
+from common.env_utils.visibility_utils import VisibilityFilter, mesh_visibility_fraction, occlusion, unclipped_depth
 
 log = logging.getLogger(__name__)
 
 FILTER_KEYS = ("filtered_class", "filtered_low_area", "filtered_low_visibility")
+
+
+def _depth_range(sim) -> tuple:
+    """(min_depth, max_depth) habitat-lab clips sim's depth frames to; a raw habitat_sim.Simulator's are unclipped, 0 where nothing is hit."""
+    if not hasattr(sim, "habitat_config"):
+        return 0.0, np.inf
+    depth_sensor = sim.habitat_config.agents.main_agent.sim_sensors.depth_sensor
+    return depth_sensor.min_depth, depth_sensor.max_depth
 
 
 @registry.register_sensor
@@ -25,9 +33,10 @@ class ObjectDetectorGTSensor(habitat.Sensor): # type: ignore
     env_name: str
     vocab_name: str
     camera_hfov: float
+    depth_range: tuple
     min_area_fraction: float
     filter_low_visibility: bool
-    min_mesh_visibility_fraction: float
+    visibility_filter: VisibilityFilter
     filter_classes: Optional[set[str]]
     annotation: ObjectAnnotation
 
@@ -41,14 +50,15 @@ class ObjectDetectorGTSensor(habitat.Sensor): # type: ignore
         self.vocab_name = config.vocab_name
         self.min_area_fraction = config.min_area_fraction
         self.filter_low_visibility = config.filter_low_visibility
-        self.min_mesh_visibility_fraction = config.min_mesh_visibility_fraction
+        self.visibility_filter = VisibilityFilter(config.min_mesh_visibility_fraction, config.max_occlusion)
         # None means keep every class (except "unknown", always dropped) - see decompose_frame.
         self.filter_classes = set(config.filter_classes) if config.filter_classes else None
         self.camera_hfov = next(
             float(spec.hfov)
             for spec in self._sim.config.agents[0].sensor_specifications
-            if spec.uuid == "rgb"
+            if spec.uuid == "depth"
         )
+        self.depth_range = _depth_range(sim)
 
     def get_classes(self) -> list[str]:
         return self.annotation.classes
@@ -76,9 +86,13 @@ class ObjectDetectorGTSensor(habitat.Sensor): # type: ignore
     def decompose_frame(
         self, semantic_obs: np.ndarray, depth_obs: np.ndarray
     ) -> dict:
+        # habitat-lab's step observations carry a channel axis the simulator's own (teleport, reset) don't
+        semantic_obs, depth_obs = semantic_obs.reshape(semantic_obs.shape[:2]), depth_obs.reshape(depth_obs.shape[:2])
         detections = []
         classes = self.annotation.classes
         values = [v for v in set(semantic_obs.ravel().tolist()) if v != 0]
+        depth = unclipped_depth(depth_obs, *self.depth_range)
+        camera = self._sim.get_agent(0).get_state().sensor_states["depth"]
 
         for semantic_id in values:
             decoded = self.annotation.semantic_id_to_classid_obj_id(semantic_id)
@@ -97,19 +111,15 @@ class ObjectDetectorGTSensor(habitat.Sensor): # type: ignore
 
             filtered_low_area = False
             filtered_low_visibility = False
-            visibility_fraction = 1.0
+            visibility_fraction, object_occlusion = 1.0, 0.0
 
             if bbx_area < self.min_area_fraction * mask.size:
                 filtered_low_area = True
 
             elif self.filter_low_visibility:
-                visibility_fraction = mesh_visibility_fraction(
-                    self.annotation.dimensions_by_obj_id[obj_id],
-                    mask.astype(bool),
-                    depth_obs,
-                )
-                if visibility_fraction < self.min_mesh_visibility_fraction:
-                    filtered_low_visibility = True
+                visibility_fraction = mesh_visibility_fraction(self.annotation.dimensions_by_obj_id[obj_id], mask.astype(bool), depth_obs)
+                object_occlusion = occlusion(self.annotation.box_by_obj_id[obj_id], depth, camera.position, camera.rotation, self.camera_hfov)
+                filtered_low_visibility = not self.visibility_filter.keeps(visibility_fraction, object_occlusion)
 
             detections.append({
                 "class_id": torch.tensor(class_id).unsqueeze(0),
@@ -119,7 +129,8 @@ class ObjectDetectorGTSensor(habitat.Sensor): # type: ignore
                     "object_id": obj_id,
                     "env_name": self.env_name,
                     **dict(zip(FILTER_KEYS, (filtered_class, filtered_low_area, filtered_low_visibility))),
-                    "visibility_fraction": visibility_fraction
+                    "visibility_fraction": visibility_fraction,
+                    "occlusion": object_occlusion,
                 }
             })
 

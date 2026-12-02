@@ -1,7 +1,7 @@
 """Scores a saved COCO detections json (any detector's coco_instances_results.json, its image and category ids those of
 the split's json) on a split written by habitat_embodied_sl/build_eval.py, as training's evaluator does
-(detectron_trainer.evaluate_predictions): its detection_report printed, its confusion matrix, TIDE plots and
-inference-sample mosaic saved next to the json, named after --iteration.
+(detectron_trainer.evaluate_predictions): its detection_report printed, its confusion matrix, TIDE plots, per-class
+failure-case mosaics and inference-sample mosaic saved next to the json, named after --iteration.
 
 Usage:
   PYTHONPATH=. python evaluate_predictions.py --test-dir datasets/procthor30_eval/test \

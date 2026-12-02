@@ -8,8 +8,9 @@ objects in line of sight of the navmesh from) and the annotated objects' per-fra
 only, their point cloud (ground_truth_point_cloud.ply), and its exploration's last snapshot
 (exploration_snapshot.png). scene.json, the scene and its depth camera, is written last: a record without it is
 incomplete. A test scene's record (save_test_scene, written by habitat_embodied_sl/collect_test.py and read by
-habitat_embodied_sl/build_eval.py) holds only its kept frames' rgb and their ground-truth views, then its scene.json. The
-records of a run share <raw_root>/<run_name>/config.yaml, the
+habitat_embodied_sl/build_eval.py) holds only its kept frames' rgb and their ground-truth views, then its scene.json. A
+K-shot record (habitat_fewshot_od/collect_shots.py, scrape_shots.py) holds the same (save_annotated_frames, save_views),
+its scene.json also listing its shots. The records of a run share <raw_root>/<run_name>/config.yaml, the
 collection config they were made with, completed with its full fusion settings and its kept classes, which their ground
 truth's class ids index (save_run_config): a train scene's fusion and visibility settings are read back from it."""
 import json
@@ -26,6 +27,7 @@ from detectron2.structures import Boxes, Instances
 from omegaconf import DictConfig, OmegaConf
 from PIL import Image
 
+from common.env_utils.visibility_utils import VisibilityFilter
 from common.hybrid_exploration.exploration_map import MapGrid
 from common.utils.coco_utils import encoded_masks, json_rle, rle_from_json, stacked_masks, write_json
 from common.utils.concept_graph import ConceptGraphConfig, ConceptGraphObject
@@ -49,7 +51,7 @@ class RawScene:
     camera: DepthCamera
     fused_objects: List[ConceptGraphObject]
     config: ConceptGraphConfig
-    min_mesh_visibility_fraction: float
+    visibility_filter: VisibilityFilter
     ground_truth: GroundTruthObjects
     ground_truth_views: List[GroundTruthView]
     grid: MapGrid
@@ -118,7 +120,7 @@ def save_raw_scene(raw_dir: Path, raw: RawScene) -> None:
     """Everything of raw but its frames, which save_frame writes as they come, under raw_dir, its scene.json last."""
     _save_fused_objects(raw_dir / "fused_objects.npz", raw.fused_objects)
     np.savez_compressed(raw_dir / "ground_truth_objects.npz", **asdict(raw.ground_truth))
-    _save_views(raw_dir, raw.ground_truth_views)
+    save_views(raw_dir, raw.ground_truth_views)
     grid = dict(asdict(raw.grid), ref_rotation=quaternion.as_float_array(raw.grid.ref_rotation))
     np.savez_compressed(raw_dir / "map_grid.npz", **grid)
     write_json(raw_dir / GROUND_TRUTH_JSON, raw.ground_truth_dataset)
@@ -126,18 +128,24 @@ def save_raw_scene(raw_dir: Path, raw: RawScene) -> None:
     write_json(raw_dir / RECORD_JSON, {"scene": raw.scene, "camera": asdict(raw.camera)})
 
 
-def save_test_scene(raw_dir: Path, scene: str, frames: List[Tuple[int, np.ndarray, Instances]]) -> None:
-    """Each (frame id, rgb, ground truth) of frames as its frames/<id>.png and its ground truth's views, under raw_dir, then its scene.json."""
+def save_annotated_frames(raw_dir: Path, frames: List[Tuple[int, np.ndarray, Instances]]) -> List[GroundTruthView]:
+    """Saves each (frame id, rgb, ground truth) of frames' rgb as frames/<id>.png under raw_dir, returning their ground
+    truth's views, for save_views."""
     (raw_dir / FRAMES_DIR).mkdir(parents=True, exist_ok=True)
     for frame_id, rgb, _ in frames:
         Image.fromarray(rgb).save(raw_dir / FRAMES_DIR / f"{frame_id}.png")
-    _save_views(raw_dir, [view for frame_id, _, ground_truth in frames for view in encoded_views(frame_id, ground_truth)])
+    return [view for frame_id, _, ground_truth in frames for view in encoded_views(frame_id, ground_truth)]
+
+
+def save_test_scene(raw_dir: Path, scene: str, frames: List[Tuple[int, np.ndarray, Instances]]) -> None:
+    """Each (frame id, rgb, ground truth) of frames as its frames/<id>.png and its ground truth's views, under raw_dir, then its scene.json."""
+    save_views(raw_dir, save_annotated_frames(raw_dir, frames))
     write_json(raw_dir / RECORD_JSON, {"scene": scene})
 
 
-def _save_views(raw_dir: Path, views: List[GroundTruthView]) -> None:
+def save_views(raw_dir: Path, views: List[GroundTruthView]) -> None:
     write_json(raw_dir / VIEWS_JSON, [
-        {"frame_id": int(view.frame_id), "object_id": int(view.object_id), "class_id": int(view.class_id), "visibility": float(view.visibility), "rle": json_rle(view.rle)}
+        {"frame_id": int(view.frame_id), "object_id": int(view.object_id), "class_id": int(view.class_id), "visibility": float(view.visibility), "occlusion": float(view.occlusion), "rle": json_rle(view.rle)}
         for view in views
     ])
 
@@ -160,7 +168,7 @@ def load_raw_scene(raw_dir: Path) -> RawScene:
     grid = dict(np.load(raw_dir / "map_grid.npz"))
     return RawScene(
         scene["scene"], DepthCamera(**scene["camera"]), _load_fused_objects(raw_dir / "fused_objects.npz"), ConceptGraphConfig(**run.fusion),
-        run.object_params.min_mesh_visibility_fraction,
+        VisibilityFilter(run.object_params.min_mesh_visibility_fraction, run.object_params.max_occlusion),
         GroundTruthObjects(**np.load(raw_dir / "ground_truth_objects.npz")), load_views(raw_dir),
         MapGrid(**{**grid, "meters_per_pixel": float(grid["meters_per_pixel"]), "ref_rotation": quaternion.from_float_array(grid["ref_rotation"])}),
         json.loads((raw_dir / GROUND_TRUTH_JSON).read_text()), trimesh.load(raw_dir / SCENE_MESH_GLB, force="mesh"), _load_frames(raw_dir),

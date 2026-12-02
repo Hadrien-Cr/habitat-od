@@ -30,6 +30,12 @@ class SiglipEncoder:
         return torch.nn.functional.normalize(attended + head.mlp(head.layernorm(attended)), dim=-1).cpu()
 
     @torch.no_grad()
+    def image_embeddings(self, images: List[np.ndarray]) -> torch.Tensor:
+        """(N, D) unit embeddings of RGB uint8 images, in the text embeddings' space."""
+        inputs = self.processor(images=images, return_tensors="pt").to(self.device)
+        return torch.nn.functional.normalize(self.model.get_image_features(**inputs), dim=-1).cpu()
+
+    @torch.no_grad()
     def text_embeddings(self, texts: List[str]) -> torch.Tensor:
         """(N, D) unit embeddings of texts, padded to max_length as SigLIP was trained."""
         inputs = self.processor(text=texts, padding="max_length", truncation=True, return_tensors="pt").to(self.device)

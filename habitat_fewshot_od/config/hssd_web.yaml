@@ -1,0 +1,20 @@
+# Web-image counterpart of hssd_20shot.yaml for habitat_fewshot_od/scrape_shots.py (see ../experiment_readme.md, Web shots): a
+# pool of Bing Images results for each HSSD80 class (its name, underscores read as spaces, or its queries entry), labelled by Grounding
+# DINO. Records each class under <raw_root>/<run_name>/<class>/, one scrape_shots.py call for every class.
+run_name: hssd_web
+raw_root: raw  # relative to the repo root scripts run from
+input_image_size: 1024  # longest side images are downscaled to, the rendered shots' side
+vocab_name: HSSD80  # the classes scraped, and those Grounding DINO is prompted with
+images_per_class: 25  # downloaded per class; labelling drops those without a box of their class (K_max 20, with a margin)
+queries:  # a class's Bing and Grounding DINO query where its name is ambiguous or Grounding DINO misses it (cabinet scores < 0.25)
+  pot: cooking pot
+  pan: frying pan
+  blender: kitchen blender
+  picture: framed picture
+  cabinet: cupboard
+
+labelling:
+  model: IDEA-Research/grounding-dino-base  # common/vision/grounding_dino.py's default
+  shot_threshold: 0.25  # the queried class's instances, prompted alone (televisions score 0.27, 0.28)
+  box_threshold: 0.35  # the other classes' instances, all prompted together (Grounding DINO's own box threshold)
+  presence_threshold: 0.25  # present_classes, which negatives must avoid (its text threshold)

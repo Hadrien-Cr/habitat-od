@@ -21,12 +21,13 @@ from PIL import Image
 from torchvision.ops import nms
 
 from common.env_utils.vocab_constants import make_colors
-from common.utils.eval_utils import DISPLAY_SCORE_THRESH, detection_report, save_detection_plots, score_predictions
-from common.utils.plot_utils import MOSAIC_JPEG_QUALITY, make_mosaic, plot_boxes_overlay
+from common.utils.eval_utils import DISPLAY_SCORE_THRESH, FailureCase, class_failure_cases, detection_report, save_detection_plots, score_predictions
+from common.utils.plot_utils import MOSAIC_JPEG_QUALITY, boxes_in_context, make_mosaic, plot_boxes_overlay, rows_mosaic
 
 COCO_ROOT = Path(__file__).resolve().parents[2] / "coco_testbench" / "datasets" / "coco"
 IMAGE_LOG_SAMPLES = 4
 IMAGE_LOG_HEIGHT = 512
+FAILURE_TILE_SIZE = 512
 DISPLAY_NMS_IOU = 0.5
 PREDICTIONS_JSON = "coco_instances_results.json"
 
@@ -77,11 +78,38 @@ def inference_sample_tiles(predictions_json: Path, metadata) -> List[Tuple[str, 
     return tiles
 
 
+def _failure_label(case: FailureCase, class_names: dict) -> str:
+    """case's kind, then its detection's class and score and its ground truth's class, of those it has."""
+    detection = [f"pred {class_names[case.detection['category_id']]} {case.detection['score']:.2f}"] if case.detection else []
+    ground_truth = [f"gt {class_names[case.ground_truth['category_id']]}"] if case.ground_truth else []
+    return "\n".join([case.kind, *detection, *ground_truth])
+
+
+def _failure_tile(case: FailureCase, file_names: dict, class_names: dict) -> Tuple[str, np.ndarray]:
+    """(_failure_label, boxes_in_context of case's frame, its ground truth outlined green and its detection red)."""
+    colored_boxes = [(annotation["bbox"], color) for annotation, color in ((case.ground_truth, (0, 255, 0)), (case.detection, (255, 0, 0))) if annotation]
+    rgb = detection_utils.read_image(file_names[(case.detection or case.ground_truth)["image_id"]], format="RGB")
+    return _failure_label(case, class_names), boxes_in_context(rgb, colored_boxes, FAILURE_TILE_SIZE)
+
+
+def save_failure_cases(predictions_json: Path, metadata, iteration: int) -> None:
+    """Each class's class_failure_cases of predictions_json against metadata's dataset, false positives on the top row and
+    false negatives below, as failure_cases_iter<iteration>/<class>.jpg next to predictions_json."""
+    file_names = {record["image_id"]: record["file_name"] for record in DatasetCatalog.get(metadata.name)}
+    class_names = {dataset_id: metadata.thing_classes[index] for dataset_id, index in metadata.thing_dataset_id_to_contiguous_id.items()}
+    out_dir = predictions_json.parent / f"failure_cases_iter{iteration:05d}"
+    out_dir.mkdir(exist_ok=True)
+    for class_id, rows in class_failure_cases(Path(metadata.json_file), predictions_json).items():
+        mosaic = rows_mosaic([[_failure_tile(case, file_names, class_names) for case in row] for row in rows])
+        mosaic.save(out_dir / f"{class_names[class_id].replace('/', '-')}.jpg", quality=MOSAIC_JPEG_QUALITY)
+
+
 def evaluate_predictions(predictions_json: Path, metadata, iteration: int) -> Tuple[dict, List[Tuple[str, np.ndarray]]]:
-    """score_predictions of predictions_json against metadata's dataset, its save_detection_plots and the mosaic of its
-    inference_sample_tiles saved next to it as of iteration; (its tasks, the tiles)."""
+    """score_predictions of predictions_json against metadata's dataset, its save_detection_plots, save_failure_cases and
+    the mosaic of its inference_sample_tiles saved next to it as of iteration; (its tasks, the tiles)."""
     tasks = score_predictions(Path(metadata.json_file), predictions_json)
     save_detection_plots(tasks, Path(metadata.json_file), predictions_json, iteration)
+    save_failure_cases(predictions_json, metadata, iteration)
     tiles = inference_sample_tiles(predictions_json, metadata)
     make_mosaic(tiles).save(predictions_json.parent / f"inference_samples_iter{iteration:05d}.jpg", quality=MOSAIC_JPEG_QUALITY)
     return tasks, tiles
