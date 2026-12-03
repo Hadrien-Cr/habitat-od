@@ -49,7 +49,7 @@ os.system(f"rm -rf {_TESTDUMP_DIR}")
 # already use as their own smoke-test scene, so this needs no data beyond what those require.
 _ENV_SPECS = {
     "HSSD-HAB": dict(
-        vocab_name="HSSD400",
+        vocab_name="HSSD_400C",
         dataset_config=resolve_env("HSSD-HAB") if HABITAT_DATA else None,
         scene_id="102816756",
     ),
@@ -64,7 +64,7 @@ _ENV_SPECS = {
         scene_id="Collierville",
     ),
     "ProcTHOR-hab": dict(
-        vocab_name="PROCTHOR100",  # CLASS_LABELS_PROCTHOR100 - see vocab_constants.py
+        vocab_name="PROCTHOR_100C",  # CLASS_LABELS_PROCTHOR_100C - see vocab_constants.py
         dataset_config=resolve_env("ProcTHOR-hab") if HABITAT_DATA else None,
         scene_id="ProcTHOR-Train-0",
     ),
@@ -155,7 +155,7 @@ def test_generates_cross_env_detection_mosaics():
 
             config = ObjectDetectorGTSensorConfig(
                 env_name=env_name, vocab_name=spec["vocab_name"],
-                min_area_fraction=5e-4, filter_low_visibility=True, min_mesh_visibility_fraction=0.2, max_occlusion=0.5,
+                min_area_fraction=2e-4, filter_low_visibility=True, min_mesh_visibility_fraction=0.2, max_occlusion=0.5,
                 filter_classes=[],
             )
             sensor = ObjectDetectorGTSensor(sim, config)

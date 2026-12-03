@@ -1,6 +1,0 @@
-# K-shot dataset config for habitat_fewshot_od/build_shots.py (see ../experiment_readme.md, Build): the object_ds and train splits
-# of <dataset_root>/<run_name>/, from scrape_shots.py's raw run (hssd_web.yaml's), restricted to the HSSD30 classes.
-run_name: hssd30_web
-raw_run: raw/hssd_web
-dataset_root: datasets  # relative to the repo root scripts run from
-vocab_name: HSSD30  # the dataset's classes: the raw run's recorded ones this vocabulary has

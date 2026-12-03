@@ -1,0 +1,22 @@
+# Foundational FSOD's fine-tune (arXiv 2312.14494, its detfedloss config, ~/fta-coco-fsod/foundational_fsod) on a K-shot
+# draw of r50_procthor_30c_kshot.yaml, its split and draw named on the command line: the backbone and proposals frozen,
+# the cascade ROI heads trained (box head, CLIP projection, box regressor; the class rows stay the classes' CLIP text
+# embeddings) with the federated loss of each frame's absent and labelled classes (FederatedDeticCascadeROIHeads), AdamW
+# at 3.75e-6, batch 8, 8,000 iterations, flipped frames. R50 and 800 px frames stay this project's, not its Swin-B.
+_BASE_: "r50_procthor_30c_kshot.yaml"
+MODEL:
+  ROI_HEADS:
+    NAME: "FederatedDeticCascadeROIHeads"
+  ROI_BOX_HEAD:
+    BBOX_REG_LOSS_WEIGHT: 1.0
+SOLVER:
+  FINETUNE_MODEL_KEYWORDS: ["roi_heads"]
+  BASE_LR: 3.75e-6
+  IMS_PER_BATCH: 8
+  MAX_ITER: 8000
+  WARMUP_ITERS: 50
+  WARMUP_FACTOR: 0.01
+TEST:
+  EVAL_PERIOD: 2000
+INPUT:
+  RANDOM_FLIP: "horizontal"

@@ -4,7 +4,7 @@ COCOEvaluator. Detic's zero-shot classifier is reset to the CLIP text embeddings
 `a <class>`. Results go to <test-dir>/inference/<config-file's stem>/.
 
 Usage:
-  PYTHONPATH=. python evaluate.py --test-dir datasets/procthor8_test/test \
+  PYTHONPATH=. python evaluate.py --test-dir datasets/procthor_30c_eval/test \
       --config-file third_party/Detic/configs/Detic_LCOCOI21k_CLIP_SwinB_896b32_4x_ft4x_max-size.yaml \
       MODEL.WEIGHTS models/Detic_LCOCOI21k_CLIP_SwinB_896b32_4x_ft4x_max-size.pth
 """
@@ -37,7 +37,7 @@ def main(args):
 
 if __name__ == "__main__":
     parser = default_argument_parser()
-    parser.add_argument("--test-dir", default="datasets/procthor8_test/test", help="A COCO split folder: <split>.json, its images in ../images/.")
+    parser.add_argument("--test-dir", default="datasets/procthor_30c_eval/test", help="A COCO split folder: <split>.json, its images in ../images/.")
     args = parser.parse_args()
     launch(
         main,

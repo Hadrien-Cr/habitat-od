@@ -14,7 +14,7 @@ CocoFramesWriter writes a COCO instance-segmentation split of fully annotated fr
 simulator object_id, and iscrowd where its ground truth's info sets it (a region COCOeval ignores the unmatched detections
 in); its image, annotation and category ids start at 1 (category id = class index + 1), as COCOeval
 treats annotation id 0 as unmatched and detectron2 expects categories in [1, #categories]. Either writer adds its
-frame_fields, {frame id: fields} (habitat_fewshot_od/build_shots.py's), to its frames or images."""
+frame_fields, {frame id: fields} (habitat_embodied_sl/build_shots.py's), to its frames or images."""
 import json
 import shutil
 from collections import Counter
@@ -223,6 +223,15 @@ def _pooled_frames(shards: List[dict]) -> Tuple[List[dict], List[dict]]:
             for index, annotation in enumerate(shard["annotations"])
         ]
     return images, annotations
+
+
+DATASETS_DIR = "datasets"
+
+
+def dataset_config(raw_run: Path, vocab_name: str, source: str, dataset_root: Path) -> DictConfig:
+    """The config of a dataset built from raw_run's records, restricted to vocab_name's classes:
+    <dataset_root>/<vocab_name in lower case>_<source>/, e.g. datasets/procthor_30c_sim/."""
+    return OmegaConf.create({"run_name": f"{vocab_name.lower()}_{source}", "raw_run": str(raw_run), "dataset_root": str(dataset_root), "vocab_name": vocab_name})
 
 
 def collection_root(cfg: DictConfig) -> Path:

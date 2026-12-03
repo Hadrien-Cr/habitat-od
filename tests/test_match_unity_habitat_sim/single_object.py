@@ -1,4 +1,4 @@
-"""One object alone in its house, in habitat: collects a view of the object in the full scene (habitat_fewshot_od's shot
+"""One object alone in its house, in habitat: collects a view of the object in the full scene (habitat_embodied_sl/collect_shots.py's shot
 proposal and verification, as habitat_views.py), then renders that view in the scene with every other object removed, as
 the pipeline renders ProcTHOR-hab (procthor_hab_fixed.py's objects and LINEAR_WORKFLOW, lighting.py's procthor_lights,
 ambient occlusion on), under single_dir(scene, handle): habitat.png, and views.json, the view's camera record and the
@@ -20,10 +20,10 @@ from calibrate import renders, scene_instance, write_dataset
 from common.env_utils.lighting import procthor_lights
 from common.env_utils.linear_shading import LINEAR_WORKFLOW
 from common.env_utils.view_proposal import ViewProposalConfig
-from habitat_fewshot_od.collect_shots import collect_shot, open_scene
+from habitat_embodied_sl.collect_shots import collect_shot, open_scene
 from procthor_house import single_dir
 
-_CONFIG = Path(__file__).resolve().parents[2] / "habitat_fewshot_od" / "config" / "small_k_shots.yaml"
+_CONFIG = Path(__file__).resolve().parents[2] / "habitat_embodied_sl" / "config" / "small_k_shots.yaml"
 
 
 def placement(instance: dict, handle: str) -> dict:
@@ -58,7 +58,7 @@ def main(scene: str, class_name: str, handle: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("scene", help="ProcTHOR-hab scene, e.g. ProcTHOR-Train-5.")
-    parser.add_argument("class_name", help="The object's PROCTHOR100 class, e.g. apple.")
+    parser.add_argument("class_name", help="The object's PROCTHOR_100C class, e.g. apple.")
     parser.add_argument("handle", help="The object's habitat-sim handle, e.g. Apple_8_:0000.")
     args = parser.parse_args()
     main(args.scene, args.class_name, args.handle)

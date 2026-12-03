@@ -2,7 +2,10 @@
 from scratch) and habitat_embodied_sl/main.py (CustomFT_Detic fine-tuning on ObjectViewsDataset): dataset
 registration, the evaluator-wired Trainer, periodic TensorBoard image logging, and
 final-checkpoint reporting."""
+import contextlib
 import json
+import logging
+import time
 from collections import defaultdict
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -21,13 +24,15 @@ from PIL import Image
 from torchvision.ops import nms
 
 from common.env_utils.vocab_constants import make_colors
-from common.utils.eval_utils import DISPLAY_SCORE_THRESH, FailureCase, class_failure_cases, detection_report, save_detection_plots, score_predictions
-from common.utils.plot_utils import MOSAIC_JPEG_QUALITY, boxes_in_context, make_mosaic, plot_boxes_overlay, rows_mosaic
+from common.utils.eval_utils import DISPLAY_SCORE_THRESH, FailureCase, class_failure_cases, detection_report, failure_report, save_detection_plots, score_predictions
+from common.utils.plot_utils import MOSAIC_JPEG_QUALITY, boxes_on_frame, make_mosaic, plot_boxes_overlay, plot_error_bars, rows_mosaic
 
 COCO_ROOT = Path(__file__).resolve().parents[2] / "coco_testbench" / "datasets" / "coco"
 IMAGE_LOG_SAMPLES = 4
 IMAGE_LOG_HEIGHT = 512
 FAILURE_TILE_SIZE = 512
+FAILURE_COLUMNS = 6
+_REPORT_XLABEL = "count (share of FP or FN, or of detections or labels)"
 DISPLAY_NMS_IOU = 0.5
 PREDICTIONS_JSON = "coco_instances_results.json"
 
@@ -86,32 +91,78 @@ def _failure_label(case: FailureCase, class_names: dict) -> str:
 
 
 def _failure_tile(case: FailureCase, file_names: dict, class_names: dict) -> Tuple[str, np.ndarray]:
-    """(_failure_label, boxes_in_context of case's frame, its ground truth outlined green and its detection red)."""
+    """(_failure_label, boxes_on_frame of case's whole frame, its ground truth outlined green and its detection red)."""
     colored_boxes = [(annotation["bbox"], color) for annotation, color in ((case.ground_truth, (0, 255, 0)), (case.detection, (255, 0, 0))) if annotation]
     rgb = detection_utils.read_image(file_names[(case.detection or case.ground_truth)["image_id"]], format="RGB")
-    return _failure_label(case, class_names), boxes_in_context(rgb, colored_boxes, FAILURE_TILE_SIZE)
+    return _failure_label(case, class_names), boxes_on_frame(rgb, colored_boxes, FAILURE_TILE_SIZE)
 
 
 def save_failure_cases(predictions_json: Path, metadata, iteration: int) -> None:
-    """Each class's class_failure_cases of predictions_json against metadata's dataset, false positives on the top row and
-    false negatives below, as failure_cases_iter<iteration>/<class>.jpg next to predictions_json."""
+    """Each class's class_failure_cases of predictions_json against metadata's dataset, its false positives in rows of
+    FAILURE_COLUMNS over its false negatives, as failure_cases_iter<iteration>/<class>.jpg next to predictions_json, and
+    its failure_report, every failure counted by its TIDE type, as <class>_report.png beside it."""
     file_names = {record["image_id"]: record["file_name"] for record in DatasetCatalog.get(metadata.name)}
     class_names = {dataset_id: metadata.thing_classes[index] for dataset_id, index in metadata.thing_dataset_id_to_contiguous_id.items()}
     out_dir = predictions_json.parent / f"failure_cases_iter{iteration:05d}"
     out_dir.mkdir(exist_ok=True)
-    for class_id, rows in class_failure_cases(Path(metadata.json_file), predictions_json).items():
+    for class_id, failures in class_failure_cases(Path(metadata.json_file), predictions_json).items():
+        cases, name = (failures.false_positives, failures.false_negatives), class_names[class_id].replace("/", "-")
+        rows = [row[start:start + FAILURE_COLUMNS] for row in cases for start in range(0, len(row), FAILURE_COLUMNS)]
         mosaic = rows_mosaic([[_failure_tile(case, file_names, class_names) for case in row] for row in rows])
-        mosaic.save(out_dir / f"{class_names[class_id].replace('/', '-')}.jpg", quality=MOSAIC_JPEG_QUALITY)
+        mosaic.save(out_dir / f"{name}.jpg", quality=MOSAIC_JPEG_QUALITY)
+        title = f"{class_names[class_id]}: {failures.counts['labels']} labels, {failures.counts['detections']} detections over {DISPLAY_SCORE_THRESH}"
+        plot_error_bars(*failure_report(failures.counts), title, _REPORT_XLABEL, out_dir / f"{name}_report.png")
+
+
+@contextlib.contextmanager
+def gpu_idled(ratio: float):
+    """Sleeps ratio times its block's duration once the GPU has finished it: the GPU busy 1 / (1 + ratio) of the time,
+    which a marginal card (GPU 0 here) needs to survive long runs."""
+    start = time.perf_counter()
+    yield
+    if ratio:
+        torch.cuda.synchronize()
+        time.sleep(ratio * (time.perf_counter() - start))
+
+
+class GpuIdleHook(HookBase):
+    """gpu_idled around every training step."""
+
+    def __init__(self, ratio: float):
+        self.ratio = ratio
+
+    def before_step(self):
+        self._idle = gpu_idled(self.ratio)
+        self._idle.__enter__()
+
+    def after_step(self):
+        self._idle.__exit__(None, None, None)
+
+
+_LOGGER = logging.getLogger("detectron2.evaluation.tasks")  # under detectron2's logger, so its run's log.txt has it
+
+
+@contextlib.contextmanager
+def _logged_stage(stage: str, dataset_name: str):
+    """Logs stage's start and its duration once done, the evaluation stages after inference logging nothing else."""
+    _LOGGER.info(f"{dataset_name}: {stage}...")
+    start = time.perf_counter()
+    yield
+    _LOGGER.info(f"{dataset_name}: {stage} done in {time.perf_counter() - start:.0f} s")
 
 
 def evaluate_predictions(predictions_json: Path, metadata, iteration: int) -> Tuple[dict, List[Tuple[str, np.ndarray]]]:
     """score_predictions of predictions_json against metadata's dataset, its save_detection_plots, save_failure_cases and
-    the mosaic of its inference_sample_tiles saved next to it as of iteration; (its tasks, the tiles)."""
-    tasks = score_predictions(Path(metadata.json_file), predictions_json)
-    save_detection_plots(tasks, Path(metadata.json_file), predictions_json, iteration)
-    save_failure_cases(predictions_json, metadata, iteration)
-    tiles = inference_sample_tiles(predictions_json, metadata)
-    make_mosaic(tiles).save(predictions_json.parent / f"inference_samples_iter{iteration:05d}.jpg", quality=MOSAIC_JPEG_QUALITY)
+    the mosaic of its inference_sample_tiles saved next to it as of iteration, each stage logged; (its tasks, the tiles)."""
+    with _logged_stage("scoring (AP, OCPP, TIDE)", metadata.name):
+        tasks = score_predictions(Path(metadata.json_file), predictions_json)
+    with _logged_stage("confusion matrix and TIDE plots", metadata.name):
+        save_detection_plots(tasks, Path(metadata.json_file), predictions_json, iteration)
+    with _logged_stage("failure-case mosaics", metadata.name):
+        save_failure_cases(predictions_json, metadata, iteration)
+    with _logged_stage("inference samples", metadata.name):
+        tiles = inference_sample_tiles(predictions_json, metadata)
+        make_mosaic(tiles).save(predictions_json.parent / f"inference_samples_iter{iteration:05d}.jpg", quality=MOSAIC_JPEG_QUALITY)
     return tasks, tiles
 
 
@@ -183,6 +234,8 @@ class InitialEvalHook(HookBase):
     keys as the EvalHook's later scores."""
 
     def before_train(self):
+        if self.trainer.start_iter:
+            return  # a resumed run was scored when it first started
         results = self.trainer.test(self.trainer.cfg, self.trainer.model)
         self.trainer.storage.put_scalars(**flatten_results_dict(results), smoothing_hint=False)
 

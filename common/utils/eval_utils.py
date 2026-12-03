@@ -2,6 +2,7 @@ import contextlib
 import copy
 import io
 import itertools
+from collections import Counter, defaultdict
 import json
 import sys
 from dataclasses import dataclass, fields
@@ -45,7 +46,7 @@ _TIDE_ORACLE_FIELDS = {"Cls": ("category_id",), "Loc": ("bbox", "box3d", "area")
 _MAX_HEATMAP_CLASSES = 60  # more is unreadable and can exceed matplotlib's 2^16-pixel figure limit (NYU's 890 classes)
 DISPLAY_SCORE_THRESH = 0.3  # detections kept in logged images and confusion matrices; AP keeps every one
 TIDE_TASKS = ("tide", "tide_OCPP")
-FAILURES_PER_CLASS = 4
+FAILURES_PER_CLASS = 12
 _AP_SUMMARY = ("AP", "AP50", "AP75", "APs", "APm", "APl")
 
 
@@ -64,13 +65,25 @@ def _snap_boxes_outward(boxes: np.ndarray, grid: float) -> np.ndarray:
     return np.stack([np.floor(boxes[:, 0] / grid), np.ceil(boxes[:, 1] / grid)], axis=1) * grid
 
 
-def _box_iou(boxes_a: np.ndarray, boxes_b: np.ndarray) -> np.ndarray:
-    """(len(boxes_a), len(boxes_b)) IoU of (N, 2, D) axis-aligned (min, max) boxes."""
+def _box_intersections(boxes_a: np.ndarray, boxes_b: np.ndarray) -> np.ndarray:
+    """(len(boxes_a), len(boxes_b)) intersection area (2D) or volume (3D) of (N, 2, D) axis-aligned (min, max) boxes."""
     lower = np.maximum(boxes_a[:, None, 0], boxes_b[None, :, 0])
     upper = np.minimum(boxes_a[:, None, 1], boxes_b[None, :, 1])
-    inter = np.clip(upper - lower, 0.0, None).prod(axis=-1)
+    return np.clip(upper - lower, 0.0, None).prod(axis=-1)
+
+
+def _box_iou(boxes_a: np.ndarray, boxes_b: np.ndarray) -> np.ndarray:
+    """(len(boxes_a), len(boxes_b)) IoU of (N, 2, D) axis-aligned (min, max) boxes."""
+    inter = _box_intersections(boxes_a, boxes_b)
     union = _box_volumes(boxes_a)[:, None] + _box_volumes(boxes_b)[None, :] - inter
     return np.divide(inter, union, out=np.zeros_like(inter), where=union > 0)
+
+
+def _crowd_covered(boxes: np.ndarray, crowd_boxes: np.ndarray, iou_threshold: float) -> np.ndarray:
+    """Whether each of the (N, 2, 2) boxes lies in one of crowd_boxes, by COCO's crowd IoU: their intersection over the box's own area."""
+    inter = _box_intersections(boxes, crowd_boxes)
+    areas = _box_volumes(boxes)[:, None]
+    return (np.divide(inter, areas, out=np.zeros_like(inter), where=areas > 0) >= iou_threshold).any(axis=1)
 
 
 def _with_min_extent(boxes: np.ndarray, min_extent: float) -> np.ndarray:
@@ -159,7 +172,8 @@ def compute_confusion_matrix(
     Matching is class-agnostic (IoU-only, greedy by descending score) so misclassifications
     land off-diagonal instead of being silently treated as a missed detection plus an
     unrelated false positive. Predictions are kept one_class_per_proposal, so a box's lower-scored classes don't
-    fill the background row.
+    fill the background row. A crowd annotation (iscrowd, an ignore region) is no ground truth, and an unmatched
+    prediction lying in one (_crowd_covered) is left out, as COCOeval ignores it.
 
     `skip_unseen_classes` drops categories with zero GT annotations from both axes (e.g. a
     per-scene val set that only covers a handful of the full vocab -- see
@@ -174,16 +188,20 @@ def compute_confusion_matrix(
     categories = sorted(gt["categories"], key=lambda c: c["name"])
 
     if skip_unseen_classes:
-        seen_ids = {ann["category_id"] for ann in gt["annotations"]}
+        seen_ids = {ann["category_id"] for ann in gt["annotations"] if not ann.get("iscrowd")}
         categories = [c for c in categories if c["id"] in seen_ids]
-        
+
     class_names = [c["name"] for c in categories]
     id_to_index = {c["id"]: i for i, c in enumerate(categories)}
     n = len(class_names)
 
     gt_by_image: dict[int, list[tuple[int, list]]] = {}
+    crowd_by_image: dict[int, list[list]] = {}
     for ann in gt["annotations"]:
-        gt_by_image.setdefault(ann["image_id"], []).append((id_to_index[ann["category_id"]], _xywh_to_xyxy(ann["bbox"])))
+        if ann.get("iscrowd"):
+            crowd_by_image.setdefault(ann["image_id"], []).append(_xywh_to_xyxy(ann["bbox"]))
+        else:
+            gt_by_image.setdefault(ann["image_id"], []).append((id_to_index[ann["category_id"]], _xywh_to_xyxy(ann["bbox"])))
 
     preds_by_image: dict[int, list[tuple[int, list, float]]] = {}
     for pred in predictions:
@@ -200,8 +218,10 @@ def compute_confusion_matrix(
     for image_id in set(gt_by_image) | set(preds_by_image):
         gts = gt_by_image.get(image_id, [])
         preds = sorted(preds_by_image.get(image_id, []), key=lambda p: -p[2])
-        ious = _box_iou(np.reshape([box for _, box, _ in preds], (-1, 2, 2)), np.reshape([box for _, box in gts], (-1, 2, 2)))
-        _add_matches(matrix, np.array([c for c, _ in gts], dtype=int), [c for c, _, _ in preds], _greedy_matches(ious, iou_threshold))
+        pred_boxes = np.reshape([box for _, box, _ in preds], (-1, 2, 2))
+        matches = _greedy_matches(_box_iou(pred_boxes, np.reshape([box for _, box in gts], (-1, 2, 2))), iou_threshold)
+        counted = (matches >= 0) | ~_crowd_covered(pred_boxes, np.reshape(crowd_by_image.get(image_id, []), (-1, 2, 2)), iou_threshold)
+        _add_matches(matrix, np.array([c for c, _ in gts], dtype=int), [c for (c, _, _), kept in zip(preds, counted) if kept], matches[counted])
 
     _save_confusion_heatmap(matrix, class_names + ["background"], out_path)
     return matrix
@@ -810,20 +830,58 @@ def _top_per_class(ranked_cases: List[Tuple[int, float, FailureCase]]) -> Dict[i
     }
 
 
-def class_failure_cases(gt_json: Path, predictions_json: Path) -> Dict[int, Tuple[List[FailureCase], List[FailureCase]]]:
-    """{category id: (its FAILURES_PER_CLASS top-scored false positives, its FAILURES_PER_CLASS largest false negatives)}
-    of every class with either, predictions_json's detections kept one class per proposal and matched to gt_json's boxes
-    at IoU 0.5."""
+@dataclass(frozen=True)
+class ClassFailures:
+    """A class's FAILURES_PER_CLASS top-scored false positives and largest false negatives, and how many of each
+    FailureCase kind it has in all, with its unignored labels ("labels") and detections over DISPLAY_SCORE_THRESH
+    ("detections")."""
+
+    false_positives: List[FailureCase]
+    false_negatives: List[FailureCase]
+    counts: Counter
+
+
+def class_failure_cases(gt_json: Path, predictions_json: Path) -> Dict[int, ClassFailures]:
+    """{category id: its ClassFailures} of every class with a failure, predictions_json's detections kept one class per
+    proposal and matched to gt_json's boxes at IoU 0.5."""
     coco_eval = _ap50_eval(_ocpp(_loaded_eval(gt_json, predictions_json)))
     with contextlib.redirect_stdout(io.StringIO()):
         coco_eval.evaluate()
     errors = tide_errors(coco_eval)
-    false_positives = _top_per_class([(case.detection["category_id"], case.detection["score"], case) for case in _false_positives(coco_eval, errors)])
-    false_negatives = _top_per_class([(case.ground_truth["category_id"], case.ground_truth["area"], case) for case in _false_negatives(coco_eval, errors)])
+    positives, negatives = _false_positives(coco_eval, errors), _false_negatives(coco_eval, errors)
+    false_positives = _top_per_class([(case.detection["category_id"], case.detection["score"], case) for case in positives])
+    false_negatives = _top_per_class([(case.ground_truth["category_id"], case.ground_truth["area"], case) for case in negatives])
+    counts = _failure_counts(coco_eval, positives + negatives)
     return {
-        class_id: (false_positives.get(class_id, []), false_negatives.get(class_id, []))
+        class_id: ClassFailures(false_positives.get(class_id, []), false_negatives.get(class_id, []), counts[class_id])
         for class_id in sorted(false_positives.keys() | false_negatives.keys())
     }
+
+
+def _failure_counts(coco_eval: COCOeval, cases: List[FailureCase]) -> Dict[int, Counter]:
+    """{category id: how many of cases are of each kind, its unignored labels and its detections over DISPLAY_SCORE_THRESH}."""
+    counts = defaultdict(Counter)
+    for case in cases:
+        counts[(case.detection if case.kind.startswith("FP") else case.ground_truth)["category_id"]][case.kind] += 1
+    for annotation in coco_eval.cocoGt.anns.values():
+        counts[annotation["category_id"]]["labels"] += not annotation.get("iscrowd")
+    for detection in coco_eval.cocoDt.anns.values():
+        counts[detection["category_id"]]["detections"] += detection["score"] > DISPLAY_SCORE_THRESH
+    return counts
+
+
+_REPORT_ERRORS = ("Cls", "Loc", "Both", "Dupe", "Bkg")
+
+
+def failure_report(counts: Counter) -> Tuple[Dict[str, int], Dict[str, str]]:
+    """(bar values, bar labels) of a class's ClassFailures counts, laid out as TIDE's plot: its false positives by error and
+    its unexplained misses (Miss), each with its share of its FP or FN total, then those totals (FP, FN), with their
+    shares of its detections and of its labels."""
+    totals = {kind: sum(count for name, count in counts.items() if name.startswith(f"{kind} ")) for kind in ("FP", "FN")}
+    values = {**{error: counts[f"FP {error}"] for error in _REPORT_ERRORS}, "Miss": counts["FN Miss"], **totals}
+    wholes = {**dict.fromkeys(_REPORT_ERRORS, totals["FP"]), "Miss": totals["FN"], "FP": counts["detections"], "FN": counts["labels"]}
+    labels = {name: f"{value} ({value / wholes[name]:.0%})" if wholes[name] else str(value) for name, value in values.items()}
+    return values, labels
 
 
 @dataclass(frozen=True)

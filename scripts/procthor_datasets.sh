@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Collects NUM_SCENES (default 20) scenes per split once, every class kept, and builds every class set of CLASS_SETS
-# (default procthor30 procthor100, each <set>_build.yaml's and <set>_eval_build.yaml's vocab_name) from them: the train
-# scenes ProcTHOR-Train-0.. (collect_train.py, raw/procthor_train20) into every variant's dataset,
-# datasets/<set>_<variant>/ (build_dataset.py), and the evaluation scenes (collect_test.py, raw/procthor_val40)
+# (default procthor_30c procthor_100c, each <set>_build.yaml's vocab_name, and the evaluation sets' <SET> class set) from them: the train
+# scenes ProcTHOR-Train-0.. (collect_train.py, raw/procthor_train20sc) into every variant's dataset,
+# datasets/<set>_<variant>/ (build_dataset.py), and the evaluation scenes (collect_test.py, raw/procthor_val40sc)
 # ProcTHOR-Val-0.. into the test split and ProcTHOR-Val-20.. into the val split of datasets/<set>_eval/ (build_eval.py),
 # then merges them (merge.py) and scores each set's train maps (evaluate_maps.py). Each phase runs one worker per GPU of
 # GPUS pulling jobs off a shared queue, into outputs/procthor/<job>.log; already recorded scenes are skipped, so
@@ -17,7 +17,7 @@ export BASE_DIR="$(pwd)" PYTHONPATH=. PYTHONNOUSERSITE=1
 
 NUM_SCENES=${1:-20}
 read -ra GPU_LIST <<< "${GPUS:-1 2 3}"
-read -ra SETS <<< "${CLASS_SETS:-procthor30 procthor100}"
+read -ra SETS <<< "${CLASS_SETS:-procthor_30c procthor_100c}"
 CONFIG_DIR=habitat_embodied_sl/config
 LOG_DIR=outputs/procthor
 CLAIMS="$LOG_DIR/claims"
@@ -60,10 +60,10 @@ done
 
 JOBS=()
 for scene in "${TRAIN_SCENES[@]}"; do
-  JOBS+=("collect_$scene habitat_embodied_sl/collect_train.py $scene $CONFIG_DIR/procthor_train20_collection.yaml")
+  JOBS+=("collect_$scene habitat_embodied_sl/collect_train.py $scene $CONFIG_DIR/procthor_train20sc_collection.yaml")
 done
 for scene in "${TEST_SCENES[@]}" "${VAL_SCENES[@]}"; do
-  JOBS+=("collect_$scene habitat_embodied_sl/collect_test.py $scene $CONFIG_DIR/procthor_val40_collection.yaml")
+  JOBS+=("collect_$scene habitat_embodied_sl/collect_test.py $scene $CONFIG_DIR/procthor_val40sc_collection.yaml")
 done
 run_phase
 
@@ -73,10 +73,10 @@ for set in "${SETS[@]}"; do
     JOBS+=("build_${set}_$scene habitat_embodied_sl/build_dataset.py $scene $CONFIG_DIR/${set}_build.yaml variant=[$(IFS=,; echo "${VARIANTS[*]}")]")
   done
   for scene in "${TEST_SCENES[@]}"; do
-    JOBS+=("build_${set}_$scene habitat_embodied_sl/build_eval.py $scene $CONFIG_DIR/${set}_eval_build.yaml test")
+    JOBS+=("build_${set}_$scene habitat_embodied_sl/build_eval.py $scene raw/procthor_val40sc ${set^^} test")
   done
   for scene in "${VAL_SCENES[@]}"; do
-    JOBS+=("build_${set}_$scene habitat_embodied_sl/build_eval.py $scene $CONFIG_DIR/${set}_eval_build.yaml val")
+    JOBS+=("build_${set}_$scene habitat_embodied_sl/build_eval.py $scene raw/procthor_val40sc ${set^^} val")
   done
 done
 run_phase

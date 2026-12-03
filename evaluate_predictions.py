@@ -4,13 +4,14 @@ the split's json) on a split written by habitat_embodied_sl/build_eval.py, as tr
 failure-case mosaics and inference-sample mosaic saved next to the json, named after --iteration.
 
 Usage:
-  PYTHONPATH=. python evaluate_predictions.py --test-dir datasets/procthor30_eval/test \
-      --predictions habitat_embodied_sl/logs/<run>/eval/procthor30_eval_test/coco_instances_results.json --iteration 1000
+  PYTHONPATH=. python evaluate_predictions.py --test-dir datasets/procthor_30c_eval/test \
+      --predictions habitat_embodied_sl/logs/<run>/eval/procthor_30c_eval_test/coco_instances_results.json --iteration 1000
 """
 import argparse
 from pathlib import Path
 
 from detectron2.data import MetadataCatalog  # type: ignore
+from detectron2.utils.logger import setup_logger  # type: ignore
 
 from common.env_utils.dataset_registry import load_dataset, register_dataset
 from common.utils.detectron_trainer import evaluate_predictions
@@ -18,6 +19,7 @@ from common.utils.eval_utils import detection_report
 
 
 def main(args):
+    setup_logger()  # detectron2's, so evaluate_predictions' stages are logged
     metadata = MetadataCatalog.get(load_dataset(register_dataset(Path(args.test_dir))))
     tasks, _ = evaluate_predictions(Path(args.predictions), metadata, args.iteration)
     print(detection_report(tasks))

@@ -4,7 +4,7 @@ training's evaluator (build_evaluator). Into habitat_embodied_sl/logs/<--run-nam
 results.json and, per split, eval/<split name>/ (coco_instances_results.json, confusion matrix, TIDE plots, inference samples).
 
 Usage:
-  CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python evaluate_grounding_dino.py --test-dirs datasets/procthor30_eval/test datasets/procthor100_eval/test
+  CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python evaluate_grounding_dino.py --test-dirs datasets/procthor_30c_eval/test datasets/procthor_100c_eval/test
 """
 import argparse
 from pathlib import Path
@@ -39,7 +39,7 @@ def main(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--test-dirs", nargs="+", default=["datasets/procthor30_eval/test"], help="COCO split folders: <split>.json, its images in ../images/.")
+    parser.add_argument("--test-dirs", nargs="+", default=["datasets/procthor_30c_eval/test"], help="COCO split folders: <split>.json, its images in ../images/.")
     parser.add_argument("--model", default=GROUNDING_DINO_MODEL, help="A Hugging Face Grounding DINO checkpoint.")
     parser.add_argument("--run-name", help="The log folder's name, the model's by default.")
     main(parser.parse_args())

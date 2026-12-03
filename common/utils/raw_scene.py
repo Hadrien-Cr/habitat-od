@@ -9,8 +9,8 @@ only, their point cloud (ground_truth_point_cloud.ply), and its exploration's la
 (exploration_snapshot.png). scene.json, the scene and its depth camera, is written last: a record without it is
 incomplete. A test scene's record (save_test_scene, written by habitat_embodied_sl/collect_test.py and read by
 habitat_embodied_sl/build_eval.py) holds only its kept frames' rgb and their ground-truth views, then its scene.json. A
-K-shot record (habitat_fewshot_od/collect_shots.py, scrape_shots.py) holds the same (save_annotated_frames, save_views),
-its scene.json also listing its shots. The records of a run share <raw_root>/<run_name>/config.yaml, the
+K-shot record (habitat_embodied_sl/collect_shots.py, scrape_shots.py) holds the same (save_annotated_frames, save_views),
+its scene.json also listing its shots, under <raw_root>/<run_name>/shots/ (shot_dir). The records of a run share <raw_root>/<run_name>/config.yaml, the
 collection config they were made with, completed with its full fusion settings and its kept classes, which their ground
 truth's class ids index (save_run_config): a train scene's fusion and visibility settings are read back from it."""
 import json
@@ -43,6 +43,7 @@ VIEWS_JSON = "ground_truth_views.json"
 SCENE_MESH_GLB = "ground_truth_mesh.glb"
 EXPLORATION_SNAPSHOT_PNG = "exploration_snapshot.png"
 RUN_CONFIG_YAML = "config.yaml"
+SHOTS_DIR = "shots"
 
 
 @dataclass
@@ -76,6 +77,11 @@ def save_run_config(run_dir: Path, cfg: DictConfig) -> None:
 
 def raw_scene_dir(cfg: DictConfig, scene: str) -> Path:
     return Path(cfg.raw_root) / cfg.run_name / scene
+
+
+def shot_dir(cfg: DictConfig, name: str) -> Path:
+    """A K-shot run's record of a scene (sim) or class (web), under the run's SHOTS_DIR."""
+    return Path(cfg.raw_root) / cfg.run_name / SHOTS_DIR / name
 
 
 def load_run_config(run_dir: Path) -> DictConfig:
@@ -145,7 +151,7 @@ def save_test_scene(raw_dir: Path, scene: str, frames: List[Tuple[int, np.ndarra
 
 def save_views(raw_dir: Path, views: List[GroundTruthView]) -> None:
     write_json(raw_dir / VIEWS_JSON, [
-        {"frame_id": int(view.frame_id), "object_id": int(view.object_id), "class_id": int(view.class_id), "visibility": float(view.visibility), "occlusion": float(view.occlusion), "rle": json_rle(view.rle)}
+        {"frame_id": int(view.frame_id), "object_id": int(view.object_id), "class_id": int(view.class_id), "visibility": float(view.visibility), "occlusion": float(view.occlusion), "rle": json_rle(view.rle), "ignore": view.ignore}
         for view in views
     ])
 

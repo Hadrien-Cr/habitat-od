@@ -1,5 +1,5 @@
-"""Collects each given ProcTHOR-hab scene's views with habitat_fewshot_od/collect_shots.py's own proposal and verification:
-the first placed object of each PROCTHOR30 class, in placement order, up to _VIEWS_PER_SCENE, in a scene set up as
+"""Collects each given ProcTHOR-hab scene's views with habitat_embodied_sl/collect_shots.py's own proposal and verification:
+the first placed object of each PROCTHOR_30C class, in placement order, up to _VIEWS_PER_SCENE, in a scene set up as
 config/small_k_shots.yaml sets collection scenes up. Saves each verified view under scene_dir(scene): its rgb as
 habitat_<class>.png (ExplorationEnv's rendering, the one datasets are built from) and, in views.json, its camera record and
 valid ground-truth instances' RLE masks, the views unity_render.py and calibrate.py render again.
@@ -19,18 +19,18 @@ from PIL import Image
 from common.env_utils.object_annotations import procthor_placements
 from common.env_utils.sense import ground_truth_instances
 from common.env_utils.view_proposal import ViewProposalConfig
-from common.env_utils.vocab_constants import CLASS_LABELS_PROCTHOR30
+from common.env_utils.vocab_constants import CLASS_LABELS_PROCTHOR_30C
 from common.utils.coco_utils import encoded_masks, json_rle
-from habitat_fewshot_od.collect_shots import collect_shot, open_scene
+from habitat_embodied_sl.collect_shots import collect_shot, open_scene
 from procthor_house import scene_dir, views_json
 
-_CONFIG = Path(__file__).resolve().parents[2] / "habitat_fewshot_od" / "config" / "small_k_shots.yaml"
+_CONFIG = Path(__file__).resolve().parents[2] / "habitat_embodied_sl" / "config" / "small_k_shots.yaml"
 _VIEWS_PER_SCENE = 6
 
 
 def scene_shots(placements, scene: str) -> List[Tuple[str, str]]:
-    """(class, handle) of the first placed object of each PROCTHOR30 class in scene, up to _VIEWS_PER_SCENE."""
-    rows = placements[(placements.scene == scene) & placements.class_name.isin(CLASS_LABELS_PROCTHOR30)]
+    """(class, handle) of the first placed object of each PROCTHOR_30C class in scene, up to _VIEWS_PER_SCENE."""
+    rows = placements[(placements.scene == scene) & placements.class_name.isin(CLASS_LABELS_PROCTHOR_30C)]
     return list(rows.drop_duplicates("class_name")[["class_name", "handle"]].itertuples(index=False, name=None))[:_VIEWS_PER_SCENE]
 
 

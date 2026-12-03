@@ -1,0 +1,7 @@
+# r50_procthor_30c_embodied_sl.yaml's fine-tune on a K-shot draw, its split and draw named on the command line
+# (DATASETS.TRAIN, SHOTS, VIEWS, SHOT_SEED): scored at every evaluation on procthor_30c's val set, giving the classes and
+# selecting the iteration, and at the last on its test set and the drawn frames themselves, every box labelled, which
+# main.py appends. The static sets (NYU Depth V2, ...) are scored later from model_final.pth (score_source.py)
+_BASE_: "r50_procthor_30c_embodied_sl.yaml"
+DATASETS:
+  TEST: ("procthor_30c_eval_val", "procthor_30c_eval_test")

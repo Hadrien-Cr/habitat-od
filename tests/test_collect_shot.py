@@ -1,5 +1,5 @@
 """
-habitat_fewshot_od/collect_shots.py's collect_shot on hard shots of small objects, each in a scene set up as a K-shot
+habitat_embodied_sl/collect_shots.py's collect_shot on hard shots of small objects, each in a scene set up as a K-shot
 collection does it (collection(): the collection configs' 1024 px frames and ground-truth filters): ProcTHOR-Train-5's
 Apple_8_:0000, a small apple resting on a dining chair's seat, the chair's backrest hiding it from half the bearings
 around it, HSSD-HAB 102816756's kettle 5a2d4315640f464391c6a256818c3c11fdd8f4f6_:0000, on the kitchen counter, and
@@ -31,18 +31,18 @@ from common.env_utils.env_registry import resolve_env
 from common.env_utils.sense import target_instances
 from common.env_utils.view_proposal import ViewProposalConfig
 from common.utils.plot_utils import PNG_COMPRESS_LEVEL, rows_mosaic
-from habitat_fewshot_od.collect_shots import boxed_shot, collect_shot, open_scene
+from habitat_embodied_sl.collect_shots import boxed_shot, collect_shot, open_scene
 from procthor_scene import ENV_NAME, VOCAB_NAME
 
 _TESTDUMP_DIR = Path(__file__).parent / "testdump" / "test_collect_shot"
-_COLLECTION_CONFIG = Path(__file__).parents[1] / "habitat_fewshot_od" / "config" / "procthor_20shot.yaml"
+_COLLECTION_CONFIG = Path(__file__).parents[1] / "habitat_embodied_sl" / "config" / "procthor_20shot.yaml"
 _COLLECTION_PROPOSAL = ViewProposalConfig(**OmegaConf.load(_COLLECTION_CONFIG).view_proposal)
 _PROPOSAL = replace(_COLLECTION_PROPOSAL, top_m=_COLLECTION_PROPOSAL.views_per_object)
 _VIEWS = _PROPOSAL.views_per_object
 _SHOTS = {
     "apple": (ENV_NAME, VOCAB_NAME, "ProcTHOR-Train-5", ("apple", "Apple_8_:0000")),
-    "kettle": ("HSSD-HAB", "HSSD400", "102816756", ("kettle", "5a2d4315640f464391c6a256818c3c11fdd8f4f6_:0000")),
-    "teapot": ("HSSD-HAB", "HSSD80", "103997718_171030855", ("teapot", "74f44eac25db76154bf48a478052613b8232eb98_:0000")),
+    "kettle": ("HSSD-HAB", "HSSD_400C", "102816756", ("kettle", "5a2d4315640f464391c6a256818c3c11fdd8f4f6_:0000")),
+    "teapot": ("HSSD-HAB", "HSSD_80C", "103997718_171030855", ("teapot", "74f44eac25db76154bf48a478052613b8232eb98_:0000")),
 }
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="requires a GPU")
@@ -53,7 +53,7 @@ def collection(env_name: str, vocab_name: str) -> DictConfig:
         "seed": 0,
         "input_image_size": 1024,
         "object_params": {
-            "env_name": env_name, "vocab_name": vocab_name, "min_area_fraction": 5e-4, "filter_low_visibility": True,
+            "env_name": env_name, "vocab_name": vocab_name, "min_area_fraction": 2e-4, "filter_low_visibility": True,
             "min_mesh_visibility_fraction": 0.6, "max_occlusion": 0.3, "filter_classes": [],
         },
     })

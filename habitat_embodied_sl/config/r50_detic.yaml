@@ -1,10 +1,10 @@
 # CustomFT_Detic on Detic's R50 LVIS+COCO+IN-21k checkpoint (same architecture as the BoxSup base), the source model of
 # every r50_* config and of adapt.py's baselines. Relative paths resolve against third_party/Detic
 # (common/vision/detic.py::detic_cfg); ROI_HEADS.NUM_CLASSES is set from the first test split's classes. Its DATASETS name
-# common/env_utils/dataset_registry.py's splits: scored on procthor8's test set, its train frames and NYU Depth V2.
+# common/env_utils/dataset_registry.py's splits: scored on procthor_30c's test set, its train frames and NYU Depth V2.
 _BASE_: "../../common/vision/config/BoxSup-C2_L_CLIP_R5021k_640b64_4x.yaml"
 DATASETS:
-  TEST: ("procthor8_test_test", "procthor8_V4_full_train", "nyu_common_frequent_test")
+  TEST: ("procthor_30c_eval_test", "procthor_30c_V4_full_train", "nyu_common_frequent_test")
 MODEL:
   META_ARCHITECTURE: "CustomFT_Detic"
   MASK_ON: False  # boxes only: evaluation is bbox AP, and pasting every detection's mask costs time and disk
@@ -14,6 +14,7 @@ MODEL:
     SCORE_THRESH_TEST: 0.02
   ROI_BOX_HEAD:
     ZEROSHOT_WEIGHT_PATH: "rand"
+    BBOX_REG_LOSS_WEIGHT: 0.0  # proposals' boxes stay the teacher's: only the classes are learnt
     USE_FED_LOSS: False
 SOLVER:
   IMS_PER_BATCH: 4

@@ -19,3 +19,5 @@ habitat_embodied_al_data/
 tests/testdump/
 scripts/_td_noceil/
 **/logs/*
+/datasets
+/raw

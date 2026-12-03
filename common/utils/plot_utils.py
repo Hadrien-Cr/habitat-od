@@ -123,20 +123,25 @@ def plot_class_ap(iterations: list[int], class_aps: dict[str, np.ndarray], out_p
 
 
 def plot_tide_errors(daps: dict[str, float], title: str, out_path: Path) -> Path:
-    """Horizontal bars of TIDE's dAP of each error type, above those of every false positive and negative (FP, FN), on one
-    dAP axis, each bar labeled with its value."""
-    groups = [{name: dap for name, dap in daps.items() if name not in ("FP", "FN")}, {name: daps[name] for name in ("FP", "FN")}]
+    """plot_error_bars of TIDE's dAP of each error type, each bar labeled with its value."""
+    return plot_error_bars(daps, {name: f"{dap:.2f}" for name, dap in daps.items()}, title, "dAP (AP gained once an oracle fixes them)", out_path)
+
+
+def plot_error_bars(values: dict[str, float], bar_labels: dict[str, str], title: str, xlabel: str, out_path: Path) -> Path:
+    """Horizontal bars of each error type's value, above those of every false positive and negative (FP, FN), on one
+    xlabel axis, each bar labeled with its bar_labels text."""
+    groups = [{name: value for name, value in values.items() if name not in ("FP", "FN")}, {name: values[name] for name in ("FP", "FN")}]
     fig, axes = plt.subplots(2, 1, sharex=True, figsize=(5, 3.5), gridspec_kw={"height_ratios": [len(group) for group in groups]})
     for ax, group in zip(axes, groups):
         bars = ax.barh(list(group), list(group.values()), color=_SERIES_COLORS[0], height=0.6)
-        ax.bar_label(bars, fmt="%.2f", padding=3, fontsize=7, color="#333333")
+        ax.bar_label(bars, labels=[bar_labels[name] for name in group], padding=3, fontsize=7, color="#333333")
         ax.set_ylim(len(group) - 0.5, -0.5)
         ax.tick_params(axis="y", labelsize=8)
         ax.grid(True, axis="x", alpha=0.3)
         ax.spines[["top", "right"]].set_visible(False)
     axes[0].set_title(title, fontsize=9)
-    axes[1].set_xlabel("dAP (AP gained once an oracle fixes them)")
-    axes[1].set_xlim(right=max([1.0, *daps.values()]) * 1.15)
+    axes[1].set_xlabel(xlabel)
+    axes[1].set_xlim(right=max([1.0, *values.values()]) * 1.3)
     fig.tight_layout()
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
@@ -664,20 +669,13 @@ def centered_crop(image: np.ndarray, center: np.ndarray, size: int) -> np.ndarra
     return image[row0:row0 + size, col0:col0 + size]
 
 
-_CONTEXT_CROP_SCALE = 3
-_MIN_CONTEXT_CROP = 128
-
-
-def boxes_in_context(rgb: np.ndarray, colored_boxes: list[tuple[list[float], tuple[int, int, int]]], size: int) -> np.ndarray:
-    """rgb's square window around colored_boxes' (xywh box, color) union, _CONTEXT_CROP_SCALE times its longer side (at
-    least _MIN_CONTEXT_CROP, at most rgb's shorter side), each box outlined in its color, resized to size x size."""
-    corners = np.array([[x, y, x + w, y + h] for (x, y, w, h), _ in colored_boxes])
-    (x0, y0), (x1, y1) = corners[:, :2].min(axis=0), corners[:, 2:].max(axis=0)
-    window = int(min(max(_CONTEXT_CROP_SCALE * max(x1 - x0, y1 - y0), _MIN_CONTEXT_CROP), *rgb.shape[:2]))
+def boxes_on_frame(rgb: np.ndarray, colored_boxes: list[tuple[list[float], tuple[int, int, int]]], size: int) -> np.ndarray:
+    """The whole of rgb, each of colored_boxes' (xywh box, color) outlined in its color, letterboxed into size x size."""
     image = rgb.copy()
+    thickness = max(2, round(2 * max(rgb.shape[:2]) / size))  # about 2 px once scaled down to size
     for (x, y, w, h), color in colored_boxes:
-        cv2.rectangle(image, (int(x), int(y)), (int(x + w), int(y + h)), color, max(1, window // 150))
-    return cv2.resize(centered_crop(image, np.array([(y0 + y1) / 2, (x0 + x1) / 2]), window), (size, size))
+        cv2.rectangle(image, (int(x), int(y)), (int(x + w), int(y + h)), color, thickness)
+    return letterboxed(image, size, size)
 
 
 def letterboxed(image: np.ndarray, width: int, height: int) -> np.ndarray:

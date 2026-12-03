@@ -15,7 +15,7 @@ import habitat_sim # type: ignore
 import habitat.sims.habitat_simulator.sim_utilities as sutils # type: ignore
 
 from common.env_utils.vocab_constants import (
-    CLASS_LABELS_HSSD400, CLASS_LABELS_HSSD80, CLASS_LABELS_PROCTHOR100, CLASS_LABELS_PROCTHOR30, HSSD400_TO_VOCAB, PROCTHOR_NATIVE_TO_CLASS, PROCTHOR_NATIVE_VOCAB, PROCTHOR_VARIANT_SUFFIXES, VOCABULARIES,
+    CLASS_LABELS_HSSD_400C, CLASS_LABELS_HSSD_80C, CLASS_LABELS_PROCTHOR_100C, CLASS_LABELS_PROCTHOR_30C, HSSD_400C_TO_VOCAB, PROCTHOR_NATIVE_TO_CLASS, PROCTHOR_NATIVE_VOCAB, PROCTHOR_VARIANT_SUFFIXES, VOCABULARIES,
 )
 from common.env_utils.visibility_utils import ConvexShape, box_shape, compute_obj_render_dimensions, compute_dimensions_from_obb, box_size_measures, SIZE_MEASURES
 from common.utils.grid_utils import HabitatObjOccupancyGrid
@@ -29,9 +29,9 @@ HSSD_ROOT = os.path.join(str(HABITAT_DATA), "scene_datasets", "hssd-hab")
 HSSD_OBJECTS_CSV = os.path.join(HSSD_ROOT, "semantics", "objects.csv")
 HSSD_DECOMPOSED_OBJECTS_CSV = os.path.join(HSSD_ROOT, "metadata", "fpmodels-with-decomposed.csv")  # objects.csv plus a row per decomposed object's part
 HSSD_SCENES_GLOB = os.path.join(HSSD_ROOT, "scenes", "*.scene_instance.json")
-HSSD400_SIZES_PATH = os.path.join(str(BASE_DIR), "common", "env_utils", "hssd400_sizes.csv")
-HSSD80_SIZES_PATH = os.path.join(str(BASE_DIR), "common", "env_utils", "hssd80_sizes.csv")
-PROCTHOR100_SIZES_PATH = os.path.join(str(BASE_DIR), "common", "env_utils", "procthor100_sizes.csv")
+HSSD_400C_SIZES_PATH = os.path.join(str(BASE_DIR), "common", "env_utils", "hssd_400c_sizes.csv")
+HSSD_80C_SIZES_PATH = os.path.join(str(BASE_DIR), "common", "env_utils", "hssd_80c_sizes.csv")
+PROCTHOR_100C_SIZES_PATH = os.path.join(str(BASE_DIR), "common", "env_utils", "procthor_100c_sizes.csv")
 PROCTHOR_OBJ_SEMANTICS_PATH = os.path.join(str(BASE_DIR), "common", "env_utils", "procthor_obj_semantics_condensed.csv")
 
 
@@ -237,54 +237,54 @@ def template_main_categories(objects_csv: str) -> dict[str, str]:
     return dict(zip(objects["id"], objects["main_category"]))
 
 
-def _hssd_target_class(vocab_name: str, obj_name: str, hssd400_class: str) -> str:
-    """obj_name's class in vocab_name: for HSSD80 its own main_category, a decomposed object's part included, even when
-    its HSSD400 class is "unknown", else its HSSD400 class mapped into vocab_name. "unknown" for an HSSD400 "unknown"
-    without a main_category, for a main_category outside HSSD80 (utensil) and for a part without one, since the mapping of a part's generic HSSD400 class mislabels it (a knife's
+def _hssd_target_class(vocab_name: str, obj_name: str, hssd_400c_class: str) -> str:
+    """obj_name's class in vocab_name: for HSSD_80C its own main_category, a decomposed object's part included, even when
+    its HSSD_400C class is "unknown", else its HSSD_400C class mapped into vocab_name. "unknown" for an HSSD_400C "unknown"
+    without a main_category, for a main_category outside HSSD_80C (utensil) and for a part without one, since the mapping of a part's generic HSSD_400C class mislabels it (a knife's
     kitchen_appliance became coffee_maker)."""
-    main_category = template_main_categories(HSSD_DECOMPOSED_OBJECTS_CSV).get(obj_name) if vocab_name == "HSSD80" else None
+    main_category = template_main_categories(HSSD_DECOMPOSED_OBJECTS_CSV).get(obj_name) if vocab_name == "HSSD_80C" else None
     if main_category is not None:
-        return main_category if main_category in CLASS_LABELS_HSSD80 else "unknown"
-    if hssd400_class == "unknown" or (vocab_name == "HSSD80" and "_part_" in obj_name):
+        return main_category if main_category in CLASS_LABELS_HSSD_80C else "unknown"
+    if hssd_400c_class == "unknown" or (vocab_name == "HSSD_80C" and "_part_" in obj_name):
         return "unknown"
-    return hssd400_class if vocab_name == "HSSD400" else HSSD400_TO_VOCAB[vocab_name][hssd400_class]
+    return hssd_400c_class if vocab_name == "HSSD_400C" else HSSD_400C_TO_VOCAB[vocab_name][hssd_400c_class]
 
 
 @lru_cache(maxsize=None)
 def _load_hssd_vocab(vocab_name: str) -> tuple[list[str], dict[str, str], dict[str, str]]:
-    """HSSD-HAB's per-object categories: hssd_obj_semantics_condensed.csv maps object name -> HSSD400
-    class, HSSD400_TO_VOCAB (vocab_constants.py) then maps that into vocab_name, except for HSSD80, read
+    """HSSD-HAB's per-object categories: hssd_obj_semantics_condensed.csv maps object name -> HSSD_400C
+    class, HSSD_400C_TO_VOCAB (vocab_constants.py) then maps that into vocab_name, except for HSSD_80C, read
     per object from metadata/fpmodels-with-decomposed.csv's main_category (template_main_categories) (_hssd_target_class). Static and
     scene-independent, so cached per vocab_name - setup_semantic_labels() below reruns on
     every episode reset/scene change, and re-parsing this CSV on every one would be wasteful.
-    Returns (classes, target_vocab_object_annotations, hssd400_object_annotations):
+    Returns (classes, target_vocab_object_annotations, hssd_400c_object_annotations):
     target_vocab_object_annotations is object_name -> vocab_name class name, excluding objects
-    without a class in vocab_name ("unknown"); hssd400_object_annotations
-    is object_name -> HSSD400 class for every object including "unknown" ones, used only as
+    without a class in vocab_name ("unknown"); hssd_400c_object_annotations
+    is object_name -> HSSD_400C class for every object including "unknown" ones, used only as
     get_objects_info's fallback label for objects target_vocab_object_annotations excludes."""
     if vocab_name not in VOCABULARIES:
         raise ValueError(f"Vocabulary {vocab_name} not recognized. Must be one of {VOCABULARIES.keys()}")
     classes, _, _ = VOCABULARIES[vocab_name]
 
-    df_hssd400 = pd.read_csv(os.path.join(str(BASE_DIR), "common", "env_utils", "hssd_obj_semantics_condensed.csv")).set_index("Object Hash")
-    condensed_hssd400_vocab = df_hssd400.iloc[:,2].to_dict()
+    df_hssd_400c = pd.read_csv(os.path.join(str(BASE_DIR), "common", "env_utils", "hssd_obj_semantics_condensed.csv")).set_index("Object Hash")
+    condensed_hssd_400c_vocab = df_hssd_400c.iloc[:,2].to_dict()
 
     target_vocab_object_annotations: dict[str, str] = {}
-    hssd400_object_annotations: dict[str, str] = {}
-    for obj_name, s in condensed_hssd400_vocab.items():
-        hssd400_class = str(s).replace("/", "_")
+    hssd_400c_object_annotations: dict[str, str] = {}
+    for obj_name, s in condensed_hssd_400c_vocab.items():
+        hssd_400c_class = str(s).replace("/", "_")
 
-        if "unknown" in hssd400_class or hssd400_class == "nan":
-            hssd400_class = "unknown"
+        if "unknown" in hssd_400c_class or hssd_400c_class == "nan":
+            hssd_400c_class = "unknown"
 
-        assert hssd400_class in CLASS_LABELS_HSSD400, (hssd400_class, s)
-        hssd400_object_annotations[str(obj_name)] = hssd400_class
+        assert hssd_400c_class in CLASS_LABELS_HSSD_400C, (hssd_400c_class, s)
+        hssd_400c_object_annotations[str(obj_name)] = hssd_400c_class
 
-        target_class = _hssd_target_class(vocab_name, str(obj_name), hssd400_class)
+        target_class = _hssd_target_class(vocab_name, str(obj_name), hssd_400c_class)
         if target_class != "unknown":
             target_vocab_object_annotations[str(obj_name)] = target_class
 
-    return classes, target_vocab_object_annotations, hssd400_object_annotations
+    return classes, target_vocab_object_annotations, hssd_400c_object_annotations
 
 
 @lru_cache(maxsize=None)
@@ -308,21 +308,21 @@ def _procthor_base_class(name: str) -> str:
 
 @lru_cache(maxsize=None)
 def _procthor_class_ids(mapping_path: str) -> dict[int, int]:
-    """{native semantic id habitat_sim applies to ProcTHOR-hab objects at load time: its CLASS_LABELS_PROCTHOR100 index}, from
+    """{native semantic id habitat_sim applies to ProcTHOR-hab objects at load time: its CLASS_LABELS_PROCTHOR_100C index}, from
     configs/object_semantic_id_mapping.json, variants folded into their base class; "Undefined" and classes outside
-    CLASS_LABELS_PROCTHOR100 (never placed by ProcTHOR's own generator, or doorframe - see vocab_constants.py) left out."""
+    CLASS_LABELS_PROCTHOR_100C (never placed by ProcTHOR's own generator, or doorframe - see vocab_constants.py) left out."""
     name_to_id: dict[str, int] = json.load(open(mapping_path))
     unlisted = [name for name in name_to_id if name != "Undefined" and _procthor_base_class(name) not in PROCTHOR_NATIVE_TO_CLASS]
     assert not unlisted, f"ProcTHOR-hab classes missing from PROCTHOR_NATIVE_TO_CLASS: {unlisted}"
     return {
-        native_id: CLASS_LABELS_PROCTHOR100.index(PROCTHOR_NATIVE_TO_CLASS[_procthor_base_class(name)])
+        native_id: CLASS_LABELS_PROCTHOR_100C.index(PROCTHOR_NATIVE_TO_CLASS[_procthor_base_class(name)])
         for name, native_id in name_to_id.items()
-        if name != "Undefined" and PROCTHOR_NATIVE_TO_CLASS[_procthor_base_class(name)] in CLASS_LABELS_PROCTHOR100
+        if name != "Undefined" and PROCTHOR_NATIVE_TO_CLASS[_procthor_base_class(name)] in CLASS_LABELS_PROCTHOR_100C
     }
 
 
 def _setup_hssd(sim, vocab_name: str) -> ObjectAnnotation:
-    classes, target_vocab_object_annotations, hssd400_object_annotations = _load_hssd_vocab(vocab_name)
+    classes, target_vocab_object_annotations, hssd_400c_object_annotations = _load_hssd_vocab(vocab_name)
     class2int = {c: i for i, c in enumerate(classes)}
 
     obj_id_to_class_id: dict[int, int] = {}
@@ -347,7 +347,7 @@ def _setup_hssd(sim, vocab_name: str) -> ObjectAnnotation:
         dimensions_by_obj_id[obj.object_id] = compute_obj_render_dimensions(obj)
         box_by_obj_id[obj.object_id] = object_render_box(obj)
 
-    object_info_list = get_objects_info(sim, target_vocab_object_annotations, hssd400_object_annotations)
+    object_info_list = get_objects_info(sim, target_vocab_object_annotations, hssd_400c_object_annotations)
     object_occupancy_grid = HabitatObjOccupancyGrid(sim, meters_per_grid_pixel=0.125, list_object_info=object_info_list)
 
     return ObjectAnnotation(
@@ -362,7 +362,7 @@ def _setup_procthor(sim, vocab_name: str) -> ObjectAnnotation:
     # writable visual_scene_nodes - unlike its native per-category semantic id (which merges
     # same-class instances), we can bake a per-instance id here too.
     assert vocab_name == PROCTHOR_NATIVE_VOCAB, (
-        f"ProcTHOR-hab's vocabulary is CLASS_LABELS_PROCTHOR100, got vocab_name={vocab_name!r}, expected {PROCTHOR_NATIVE_VOCAB!r}"
+        f"ProcTHOR-hab's vocabulary is CLASS_LABELS_PROCTHOR_100C, got vocab_name={vocab_name!r}, expected {PROCTHOR_NATIVE_VOCAB!r}"
     )
     class_ids = _procthor_class_ids(os.path.join(PROCTHOR_ROOT, "configs", "object_semantic_id_mapping.json"))
 
@@ -387,7 +387,7 @@ def _setup_procthor(sim, vocab_name: str) -> ObjectAnnotation:
         dimensions_by_obj_id[obj.object_id] = compute_obj_render_dimensions(obj)
         box_by_obj_id[obj.object_id] = object_render_box(obj)
 
-    return ObjectAnnotation(env_name="ProcTHOR-hab", classes=CLASS_LABELS_PROCTHOR100, obj_id_to_class_id=obj_id_to_class_id, dimensions_by_obj_id=dimensions_by_obj_id, box_by_obj_id=box_by_obj_id)
+    return ObjectAnnotation(env_name="ProcTHOR-hab", classes=CLASS_LABELS_PROCTHOR_100C, obj_id_to_class_id=obj_id_to_class_id, dimensions_by_obj_id=dimensions_by_obj_id, box_by_obj_id=box_by_obj_id)
 
 
 def _setup_native_semantic_scene(sim, env_name: str, vocab_name: str) -> ObjectAnnotation:
@@ -442,9 +442,9 @@ def resolve_classes(env_name: str, vocab_name: str) -> list[str]:
     has closed. ProcTHOR-hab's only vocab_name is PROCTHOR_NATIVE_VOCAB."""
     if env_name == "ProcTHOR-hab":
         assert vocab_name == PROCTHOR_NATIVE_VOCAB, (
-            f"ProcTHOR-hab's vocabulary is CLASS_LABELS_PROCTHOR100, got vocab_name={vocab_name!r}, expected {PROCTHOR_NATIVE_VOCAB!r}"
+            f"ProcTHOR-hab's vocabulary is CLASS_LABELS_PROCTHOR_100C, got vocab_name={vocab_name!r}, expected {PROCTHOR_NATIVE_VOCAB!r}"
         )
-        return CLASS_LABELS_PROCTHOR100
+        return CLASS_LABELS_PROCTHOR_100C
     elif env_name in ("MP3D", "Gibson-Semantic"):
         return _resolve_native_vocab(env_name, vocab_name)
     elif env_name == "HSSD-HAB":
@@ -551,12 +551,12 @@ def hssd_hab_sizes(vocab_name: str, output_path: str) -> None:
     )
 
 
-def procthor_hab_sizes(output_path: str = PROCTHOR100_SIZES_PATH) -> None:
+def procthor_hab_sizes(output_path: str = PROCTHOR_100C_SIZES_PATH) -> None:
     class_ids = _procthor_class_ids(os.path.join(PROCTHOR_ROOT, "configs", "object_semantic_id_mapping.json"))
     _write_class_size_table(
         os.path.join(PROCTHOR_ROOT, "ai2thor-hab.scene_dataset_config.json"),
         _scene_placements(_all_procthor_scenes(PROCTHOR_ROOT)),
-        lambda _, native_id: CLASS_LABELS_PROCTHOR100[class_ids[native_id]] if native_id in class_ids else None,
+        lambda _, native_id: CLASS_LABELS_PROCTHOR_100C[class_ids[native_id]] if native_id in class_ids else None,
         output_path,
     )
 
@@ -601,8 +601,8 @@ def _classed_placements(scene_paths: list[str], template_classes) -> pd.DataFram
 
 
 def procthor_placements() -> pd.DataFrame:
-    """(scene, handle, class_name) of every object placed in a ProcTHOR scene with a PROCTHOR100 class in procthor_obj_semantics_condensed.csv."""
-    template_classes = pd.read_csv(PROCTHOR_OBJ_SEMANTICS_PATH, index_col="object_hash").procthor100_class
+    """(scene, handle, class_name) of every object placed in a ProcTHOR scene with a PROCTHOR_100C class in procthor_obj_semantics_condensed.csv."""
+    template_classes = pd.read_csv(PROCTHOR_OBJ_SEMANTICS_PATH, index_col="object_hash").procthor_100c_class
     return _classed_placements(_all_procthor_scenes(PROCTHOR_ROOT), template_classes)
 
 
@@ -618,19 +618,19 @@ def hssd_placements(vocab_name: str) -> pd.DataFrame:
 
 
 def procthor_hab_object_classes(output_path: str = PROCTHOR_OBJ_SEMANTICS_PATH) -> None:
-    """One row per ProcTHOR-hab object template with a PROCTHOR100 class: its name, that class, and its PROCTHOR30 class (empty if none)."""
+    """One row per ProcTHOR-hab object template with a PROCTHOR_100C class: its name, that class, and its PROCTHOR_30C class (empty if none)."""
     class_ids = _procthor_class_ids(os.path.join(PROCTHOR_ROOT, "configs", "object_semantic_id_mapping.json"))
     config_paths = glob.glob(os.path.join(PROCTHOR_ROOT, "configs", "objects", "*.object_config.json"))
     template_names = {os.path.basename(path).removesuffix(".object_config.json") for path in config_paths}
     template_info = _template_dims_and_semantic_ids(os.path.join(PROCTHOR_ROOT, "ai2thor-hab.scene_dataset_config.json"), template_names)
-    procthor100_classes = {name: CLASS_LABELS_PROCTHOR100[class_ids[sem_id]] for name, (_, sem_id) in template_info.items() if sem_id in class_ids}
-    table = pd.Series(procthor100_classes, name="procthor100_class").rename_axis("object_hash").sort_index().to_frame()
-    table["procthor30_class"] = table.procthor100_class.where(table.procthor100_class.isin(CLASS_LABELS_PROCTHOR30))
+    procthor_100c_classes = {name: CLASS_LABELS_PROCTHOR_100C[class_ids[sem_id]] for name, (_, sem_id) in template_info.items() if sem_id in class_ids}
+    table = pd.Series(procthor_100c_classes, name="procthor_100c_class").rename_axis("object_hash").sort_index().to_frame()
+    table["procthor_30c_class"] = table.procthor_100c_class.where(table.procthor_100c_class.isin(CLASS_LABELS_PROCTHOR_30C))
     table.to_csv(output_path)
 
 
 if __name__ == "__main__":
-    hssd_hab_sizes("HSSD400", HSSD400_SIZES_PATH)
-    hssd_hab_sizes("HSSD80", HSSD80_SIZES_PATH)
+    hssd_hab_sizes("HSSD_400C", HSSD_400C_SIZES_PATH)
+    hssd_hab_sizes("HSSD_80C", HSSD_80C_SIZES_PATH)
     procthor_hab_sizes()
     procthor_hab_object_classes()

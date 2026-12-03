@@ -51,7 +51,7 @@ _TARGET_COLOR = (60, 120, 200)
 _OCCLUDER_COLOR = (200, 40, 40)
 _DONUT_ASSET = os.path.join("data", "test_assets", "objects", "donut.glb")
 _DONUT_POS = mn.Vector3(0.0, _Y, -1.5)
-_BORDER_DONUT_POS = mn.Vector3(1.5, _Y, -1.5)  # crops the donut roughly in half (empirical)
+_BORDER_DONUT_POS = mn.Vector3(1.53, _Y, -1.5)  # crops the donut roughly in half (empirical)
 _CUBE_POS = mn.Vector3(0.05, _Y, -1.4)  # cube covers roughly half the donut (empirical)
 _BEHIND_CUBE_POS = mn.Vector3(0.05, _Y, -1.8)
 _CUBE_SIZE = 0.13
@@ -67,6 +67,7 @@ _OCCLUSION_TOLERANCE = 0.05
 _SCREEN_POS = mn.Vector3(0.053, _Y + 0.1235, -1.3)  # hides the tall box but a ~5cm strip on its left and a ~25cm band at its bottom (empirical)
 _SCREEN_SIZE = np.array([0.394, 0.753, 0.04])
 _PEEK_MAX_VISIBLE_SHARE = 0.4
+_HALF_SHARE_TOLERANCE = 0.15
 _UNOCCLUDED = 0.02
 _SENSOR_UUID = "semantic"
 _RGB_UUID = "rgb"
@@ -188,28 +189,38 @@ def test_donut_fully_visible(sim, assets, request):
     _, visibility_fraction, value = _measure(sim, donut, request.node.name)
 
     # A torus's AABB is mostly empty space (the hole, the gaps around the ring), so even a
-    # fully unoccluded, uncropped donut scores well under 1.0 - what matters is it's still
-    # well above the cropped/occluded cases below (~0.07-0.12).
+    # fully unoccluded, uncropped donut scores well under 1.0; the cropped/occluded cases below score relative to it.
     assert visibility_fraction > 0.15, f"expected the fully-visible donut to score highest, got {visibility_fraction:.3f}"
     # the background seen through the hole and around the ring lies behind the donut's box: not occluding
     assert value < _UNOCCLUDED, f"expected the fully-visible donut unoccluded, got {value:.3f}"
 
 
 def test_donut_half_in_border(sim, assets, request):
-    donut = _add_target(sim, assets["donut"], np.ones(3), _BORDER_DONUT_POS)
+    donut = _add_target(sim, assets["donut"], np.ones(3), _DONUT_POS)
+    full_mask, full_fraction, _ = _measure(sim, donut, f"{request.node.name}_full")
+    donut.translation = _BORDER_DONUT_POS
     mask, visibility_fraction, value = _measure(sim, donut, request.node.name)
 
     assert mask[:, -1].any(), "the donut should be cropped by the frame's right border"
-    assert 0.08 <= visibility_fraction <= 0.16, f"expected roughly half the donut to be cropped, got {visibility_fraction:.3f}"
+    visible_share = mask.sum() / full_mask.sum()
+    assert abs(visible_share - 0.5) <= _HALF_SHARE_TOLERANCE, f"expected roughly half the donut to be cropped, {visible_share:.2f} of it stays visible"
+    assert abs(visibility_fraction / full_fraction - visible_share) <= _VISIBILITY_TOLERANCE, (
+        f"cropped fraction {visibility_fraction:.3f} should be about {visible_share:.2f} of the uncropped {full_fraction:.3f}"
+    )
     assert value < _UNOCCLUDED, f"expected the cropped donut unoccluded, got {value:.3f}"
 
 
 def test_donut_half_occluded_by_cube(sim, assets, request):
     donut = _add_target(sim, assets["donut"], np.ones(3), _DONUT_POS)
+    full_mask, full_fraction, _ = _measure(sim, donut, f"{request.node.name}_full")
     _add_occluder(sim, assets, np.full(3, _CUBE_SIZE), _CUBE_POS)
-    _, visibility_fraction, value = _measure(sim, donut, request.node.name)
+    mask, visibility_fraction, value = _measure(sim, donut, request.node.name)
 
-    assert 0.05 <= visibility_fraction <= 0.12, f"expected roughly half the donut to be occluded, got {visibility_fraction:.3f}"
+    visible_share = mask.sum() / full_mask.sum()
+    assert abs(visible_share - 0.5) <= _HALF_SHARE_TOLERANCE, f"expected roughly half the donut to be occluded, {visible_share:.2f} of it stays visible"
+    assert abs(visibility_fraction / full_fraction - visible_share) <= _VISIBILITY_TOLERANCE, (
+        f"occluded fraction {visibility_fraction:.3f} should be about {visible_share:.2f} of the unoccluded {full_fraction:.3f}"
+    )
     assert 0.25 <= value <= 0.75, f"expected roughly half the donut to be occluded, got {value:.3f}"
 
 

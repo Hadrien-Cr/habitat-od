@@ -32,9 +32,9 @@ variant it is built beside.
 
 Usage (Detic classifies on the GPU CUDA_VISIBLE_DEVICES names):
   export BASE_DIR=$(pwd) PYTHONNOUSERSITE=1  # HABITAT_DATA already exported, see INSTALL.MD
-  CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python habitat_embodied_sl/build_dataset.py <scene> habitat_embodied_sl/config/procthor8_build.yaml \
+  CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python habitat_embodied_sl/build_dataset.py <scene> habitat_embodied_sl/config/procthor_30c_build.yaml \
       variant=[V1_pseudo,V2_drop_add,V3_cls_box_drop_add,V4_full]
-  PYTHONPATH=. python habitat_embodied_sl/merge.py datasets/procthor8_V2_drop_add  # once all scenes are built
+  PYTHONPATH=. python habitat_embodied_sl/merge.py datasets/procthor_30c_V2_drop_add  # once all scenes are built
 """
 import argparse
 import copy
@@ -47,7 +47,7 @@ import numpy as np
 import torch  # noqa: F401  before habitat's modules, or CLIP's torch.jit.load aborts (free(): invalid pointer)
 from omegaconf import DictConfig, OmegaConf
 
-from common.env_utils.object_annotations import PROCTHOR100_SIZES_PATH, class_size_ranges, vocabulary_classes
+from common.env_utils.object_annotations import PROCTHOR_100C_SIZES_PATH, class_size_ranges, vocabulary_classes
 from common.utils.coco_utils import write_json
 from common.utils.concept_graph import ResolveConfig, classify, keep_foreground, object_size_ranges, resolve, subset_class_scores
 from common.utils.dataset_writers import FULL_FRAMES, OBJECT_DS_DIR, TRAIN_DIR, VARIANTS, collection_root, flush_scene, split_writer
@@ -194,7 +194,7 @@ def build_scene(raw: RawScene, cfgs: List[DictConfig], detector: Detector, max_r
     """Resolves, classifies and retrieves raw's fused objects once, as cfgs' shared resolve and retrieval settings say,
     into its scene's shard of each of cfgs' variants (write_variant), each with the same map files (save_scene_maps)."""
     style, scene_dirs = SegmentationStyle.of(cfgs[0].classes), [collection_root(cfg) / raw.scene for cfg in cfgs]
-    size_ranges = object_size_ranges(detector.classes, class_size_ranges(PROCTHOR100_SIZES_PATH))
+    size_ranges = object_size_ranges(detector.classes, class_size_ranges(PROCTHOR_100C_SIZES_PATH))
     resolved = resolve_and_classify(raw, detector, cfgs[0], size_ranges)
     save_scene_maps(raw, resolved, style, scene_dirs[0])
     for scene_dir in scene_dirs[1:]:

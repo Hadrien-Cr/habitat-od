@@ -182,13 +182,13 @@ PYTHONPATH=. python habitat_embodied_sl/static_datasets/egoobjects.py datasets/e
 ```
 
 ```bash
-# Embodied SL datasets and runs (habitat_embodied_sl/README.md). procthor8: record every train scene raw, one collect_train.py
+# Embodied SL datasets and runs (habitat_embodied_sl/README.md). procthor_16sc: record every train scene raw, one collect_train.py
 # call each, build each into every variant's dataset, one build_dataset.py call each listing them, and collect every test scene into
 # the test set, one collect_test.py call each (Running in that README), then pool each dataset's shards. The static test
 # sets are built above.
-for dataset in procthor8_V1_pseudo procthor8_V2_drop_add procthor8_V3_cls_box_drop_add procthor8_V4_full procthor8_test; do
+for dataset in procthor_16sc_V1_pseudo procthor_16sc_V2_drop_add procthor_16sc_V3_cls_box_drop_add procthor_16sc_V4_full procthor_16sc_test; do
   PYTHONPATH=. python habitat_embodied_sl/merge.py datasets/$dataset
 done
-# Source, NORM, Mean-Teacher and embodied SL on each train variant, one run per GPU at a time (logs in outputs/procthor8_runs/)
+# Source, NORM, Mean-Teacher and embodied SL on each train variant, one run per GPU at a time (logs in outputs/procthor_16sc_runs/)
 mkdir -p outputs && GPUS="1 2 3" nohup bash habitat_embodied_sl/run.sh > outputs/run.log 2>&1 &
 ```

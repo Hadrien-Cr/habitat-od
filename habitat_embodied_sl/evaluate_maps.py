@@ -4,7 +4,7 @@
 
 Usage:
   export BASE_DIR=$(pwd) PYTHONNOUSERSITE=1  # HABITAT_DATA already exported, see INSTALL.MD
-  PYTHONPATH=. python habitat_embodied_sl/evaluate_maps.py datasets/procthor8_V2_drop_add
+  PYTHONPATH=. python habitat_embodied_sl/evaluate_maps.py datasets/procthor_30c_V2_drop_add
 """
 import argparse
 from pathlib import Path

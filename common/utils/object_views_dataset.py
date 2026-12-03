@@ -1,7 +1,7 @@
 """Train set of object views, read from an ObjectViewsWriter json (common/utils/dataset_writers.py): one detectron2
 record per view, its frame's image left on disk in the dataset's images folder and its mask as RLE, the record's single annotation labelled with its
 object's class. Each record's "shot" says which object it is a view of (key, category_id), that object's rank among its
-class's and the view's among the object's: a K-shot dataset's own (habitat_fewshot_od/build_shots.py), else the json's
+class's and the view's among the object's: a K-shot dataset's own (habitat_embodied_sl/build_shots.py), else the json's
 order. The fully annotated frames of a K-shot dataset have one too (shot_frame_fields), so a ShotDraw keeps the same
 frames of both its splits, and they are sampled alike: with replacement, every object of a class as likely whatever its
 number of views, classes at N_c ** (1 - temperature), N_c their number of objects. Records are mapped to model inputs by

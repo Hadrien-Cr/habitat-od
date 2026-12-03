@@ -4,7 +4,7 @@ its classes and info those of the dataset's config.yaml. Run once every scene's 
 scene.
 
 Usage:
-  PYTHONPATH=. python habitat_embodied_sl/merge.py datasets/procthor8_V2_drop_add
+  PYTHONPATH=. python habitat_embodied_sl/merge.py datasets/procthor_30c_V2_drop_add
 """
 import argparse
 from pathlib import Path

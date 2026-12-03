@@ -3,10 +3,10 @@
 Retrieval datasets are built in two stages, each with its own config, one scene per call each, so calls for different
 scenes run in parallel, each on the GPU its caller's `CUDA_VISIBLE_DEVICES` names. Stage 1, `collect_train.py`, needs the
 simulator and records each train scene raw (1.8) under `<raw_root>/<run_name>/<scene>/`, as its collection config
-(`config/procthor_train20_collection.yaml`: image sizes, ground-truth filters, detector, fusion, budgets) says, every
+(`config/procthor_train20sc_collection.yaml`: image sizes, ground-truth filters, detector, fusion, budgets) says, every
 class kept; a raw run's records share that config, saved as `<raw_root>/<run_name>/config.yaml`. Stage 2,
 `build_dataset.py`, builds the scene's shard of each of its variants' datasets, `datasets/<run_name>/`, from that record
-alone (steps 2 to 5, run once whatever the number of variants), as its dataset config (`config/procthor30_build.yaml`: the
+alone (steps 2 to 5, run once whatever the number of variants), as its dataset config (`config/procthor_30c_build.yaml`: the
 raw run, its class set `vocab_name`, the variant or a list of them, resolve and retrieval settings) says, saved in full, with its one variant, as `datasets/<run_name>/config.yaml`;
 each variant, and any other setting, is another dataset under its own `run_name`. It
 maps each train scene: `common/hybrid_exploration`'s `HybridFrontierAgent` explores the scene in exhaustive mode, while a
@@ -14,13 +14,13 @@ class-agnostic `Detector` (`common/vision/detector.py`) segments every frame, an
 fused into concept-graphs objects (`common/utils/concept_graph.py`). The build resolves, filters and classifies them and
 retrieves diverse views of each object into its variant's train split. The evaluation scenes are recorded raw too
 (step 6): `collect_test.py` records their strided frames and ground truth, every class kept, as its collection config
-(`config/procthor_val40_collection.yaml`) says, and `build_eval.py` builds each into the val or test split, COCO fully
-annotated frames, of the evaluation dataset `datasets/<run_name>/`, as its config (`config/procthor30_eval_build.yaml`:
-the raw run, its class set) says, shared by every variant's dataset.
+(`config/procthor_val40sc_collection.yaml`) says, and `build_eval.py` builds each into the val or test split, COCO fully
+annotated frames, of the evaluation dataset `datasets/<set>_eval/`, as its arguments (the raw run, its class set) say,
+shared by every variant's dataset. Objects the area or visibility filters drop are kept there as ignore regions (`iscrowd`).
 Training configs name these splits as registered detectron2 datasets (`common/env_utils/dataset_registry.py`).
 
 The records are class-agnostic: they keep the ground truth of the collection's whole vocabulary (`object_params.vocab_name`,
-narrowed by `object_params.filter_classes`, empty for procthor30's). A build's class set is its config's `vocab_name`, the
+narrowed by `object_params.filter_classes`, empty for procthor_30c's). A build's class set is its config's `vocab_name`, the
 recorded classes that vocabulary has (`vocabulary_classes`): it restricts the record's ground truth to them, re-indexed
 (`restricted_scene`, `restricted_views`), and keeps the classified objects whose class is in it (4.5). Every earlier step is
 class-agnostic, and classification is among every recorded class (4.2).
@@ -100,7 +100,7 @@ come from, out of it; they belong with the code that builds them (`common/env_ut
   ground truth (`segmentation_tile`) are read back and drawn on its rgb, tile for tile, to the record's `predictions_mosaic.jpg` and `ground_truth_mosaic.jpg`
   (`save_step_mosaics`, 5 tiles per row; split into `<name>_<part>.jpg` of at most 32 rows each).
 - (1.6) **Ground truth:** the step's ground-truth instances come from the `bbsgt` sensor, filtered by
-  `object_params.min_area_fraction` (box area ≥ 5e-4 of the frame's pixels) and `filter_low_visibility`, which keeps
+  `object_params.min_area_fraction` (box area ≥ 2e-4 of the frame's pixels; evaluation sets keep the smaller ones as ignore regions) and `filter_low_visibility`, which keeps
   an instance when both hold (`VisibilityFilter`):
   - `mesh_visibility_fraction` ≥ `min_mesh_visibility_fraction` (0.2), the gap to the object's best view: the mask's area
     counted in square tiles 1% of the frame's width a side, every tile it touches, clipped to the mask's bounding
@@ -290,7 +290,7 @@ Each dataset, `datasets/<run_name>/` (`<dataset_root>/<run_name>/`, both from it
 `V3_cls_box_drop_add`), `V4_full`'s `train/` of fully annotated frames, or the evaluation dataset's `val/` and `test/`; its frames are in its
 `images/`, and the split folder holds its json, its mosaic, its class counts and a `scenes/` folder of per-scene shards.
 `common/env_utils/dataset_registry.py` registers each split with detectron2 as `<run_name>_<split>`, e.g.
-`procthor30_V2_drop_add_object_ds`, `procthor30_V4_full_train` or `procthor30_eval_test`, the names training configs give
+`procthor_30c_V2_drop_add_object_ds`, `procthor_30c_V4_full_train` or `procthor_30c_eval_test`, the names training configs give
 in `DATASETS.TRAIN` and `DATASETS.TEST`. A `collect_train.py` or `collect_test.py` call whose scene already has a complete
 raw record skips it, unless `--overwrite`; otherwise it first deletes the scene's record, then records it; neither writes
 anything under `datasets/`. A `build_dataset.py` or `build_eval.py` call first deletes what an earlier one wrote for its scene (its
@@ -346,23 +346,20 @@ folder `images/planner/` (6.1), and `scene.json` (the scene name), written last;
 | `build_dataset.py` | stage 2: one train scene's build from its raw record (1.8) into each of its variants' datasets, without the simulator: `build_scene` (steps 2 to 5: resolve → foreground → size-masked classify, retrieval and recovery, once) and, for each variant, `write_variant` into its shard of the variant's object views, or of `V4_full`'s frames, with its `predictions.json`, top-downs and mosaics. The layout and the writers are `common/utils/dataset_writers.py`'s |
 | `collect_train.py` | stage 1: one train scene's raw record (1.8): the exploration loop and `SceneMapper`, which records each step and fuses its detections (step 1) |
 | `evaluate_maps.py` | scores every train scene's `predictions.json` against its `ground_truth.json`, pooled, into `map_eval/` (4.7) |
-| `run.sh` | runs, for each class set of `CLASS_SETS` (default procthor30 procthor100), one per GPU of `GPUS` at a time, longest first, the source and NORM baselines (`adapt.py`), Mean-Teacher and embodied SL on each variant (`main.py`), each on `config/r50_<set>_embodied_sl.yaml` with its train split set on the command line, into `outputs/runs/<run>.log`; with `RUN_STORE` set, each run's logs and checkpoint go to `$RUN_STORE/<run>`, linked back as `logs/<run>` |
+| `run.sh` | runs, for each class set of `CLASS_SETS` (default procthor_30c procthor_100c), one per GPU of `GPUS` at a time, longest first, the source baseline (`score_source.py`) and embodied SL on each variant (`main.py`), each on `config/r50_<set>_embodied_sl.yaml` with its train split set on the command line, into `outputs/runs/<run>.log`; with `RUN_STORE` set, each run's logs and checkpoint go to `$RUN_STORE/<run>`, linked back as `logs/<run>` |
 | `merge.py` | pools a dataset's per-scene shards into each split's json, mosaic and class counts (`object_ds/object_ds.json`, `train/train.json`, `val/val.json` or `test/test.json`), once every scene's `build_dataset.py` or `build_eval.py` call is done |
 | `collect_test.py`, `evaluation_set.py` | one evaluation scene's frontier exploration (6.1), its strided frames (6.2) recorded raw (6.3) |
-| `build_eval.py` | one evaluation scene's build from its raw record into its split, `val` or `test`, of the evaluation dataset, restricted to its class set (6.4) |
-| `../scripts/procthor_datasets.sh` | collects the procthor raw runs once and builds every class set of `CLASS_SETS` (default procthor30 procthor100) from them (Running), one worker per GPU of `GPUS` (default 1 2 3), into `outputs/procthor/<job>.log`; its argument, the scenes per split (20), set to 1 for a smoke run |
-| `config/procthor8_collection.yaml` | the collection config (`run_name` `procthor8`, `raw_root`, `seed`, image sizes, `object_params`, `detector`, `fusion` overrides, `collection` budget): the first 16 ProcTHOR-Train houses of 2 to 3 rooms, 1000 steps each, ProcTHOR-Train-5, -6, -9, -11, -14, -26, -30, -32, -33, -36, -38, -40, -41, -44, -45 and -47; collected one scene per call (Running) |
-| `config/procthor8_build.yaml`, `config/procthor8_test.yaml` | the dataset config of `procthor8_collection.yaml`'s raw run (`run_name` `procthor8_${variant}`, `raw_run`, `dataset_root`, `vocab_name` `PROCTHOR100`, `variant`, `resolve` and `retrieval` overrides), one dataset per variant; and the evaluation collection config of its test scenes, ProcTHOR-Val-0 to -15, whose `datasets/procthor8_test/` an earlier `collect_test.py` wrote straight into a COCO test set, without a raw record |
-| `config/procthor_train20_collection.yaml`, `config/procthor_val40_collection.yaml` | the collection configs of procthor30's raw runs, every class kept: `procthor_train20` (ProcTHOR-Train-0 to -19, `collect_train.py`) and `procthor_val40` (`run_name`, `raw_root`, `seed`, image size, `object_params`, `frontier_agent`, `frame_stride`: ProcTHOR-Val-0 to -39, `collect_test.py`) |
-| `config/procthor30_build.yaml`, `config/procthor30_eval_build.yaml`, `config/procthor100_build.yaml`, `config/procthor100_eval_build.yaml` | the dataset configs of the class sets `PROCTHOR30` and `PROCTHOR100` (`vocab_name`): `<set>_${variant}` from `procthor_train20`, one dataset per variant, and `<set>_eval` (`run_name`, `raw_run`, `dataset_root`, `vocab_name`) from `procthor_val40`, its `test` split ProcTHOR-Val-0 to -19 and its `val` split -20 to -39 |
-| `config/r50_procthor30_embodied_sl.yaml`, `config/r50_procthor100_embodied_sl.yaml` | `r50_procthor8_embodied_sl.yaml` scored on the class set's datasets: its `DATASETS.TEST` the set's test split (whose classes are the training classes), val split, `V4_full` train frames and NYU Depth V2; `run.sh` sets `DATASETS.TRAIN` |
+| `build_eval.py` | one evaluation scene's build from its raw record (`raw_run`) into its split, `val` or `test`, of the evaluation dataset `datasets/<set>_eval/`, restricted to its class set (`vocab_name`, `<set>` the same in lower case; 6.4) |
+| `../scripts/procthor_datasets.sh` | collects the procthor raw runs once and builds every class set of `CLASS_SETS` (default procthor_30c procthor_100c) from them (Running), one worker per GPU of `GPUS` (default 1 2 3), into `outputs/procthor/<job>.log`; its argument, the scenes per split (20), set to 1 for a smoke run |
+| `config/procthor_train20sc_collection.yaml`, `config/procthor_val40sc_collection.yaml` | the collection configs of procthor_30c's raw runs, every class kept: `procthor_train20sc` (ProcTHOR-Train-0 to -19, `collect_train.py`) and `procthor_val40sc` (`run_name`, `raw_root`, `seed`, image size, `object_params`, `frontier_agent`, `frame_stride`: ProcTHOR-Val-0 to -39, `collect_test.py`) |
+| `config/procthor_30c_build.yaml`, `config/procthor_100c_build.yaml` | the dataset configs of the class sets `PROCTHOR_30C` and `PROCTHOR_100C` (`vocab_name`): `<set>_${variant}` from `procthor_train20sc`, one dataset per variant; their evaluation datasets `<set>_eval` take `build_eval.py`'s arguments instead (`raw/procthor_val40sc`, the class set), its `test` split ProcTHOR-Val-0 to -19 and its `val` split -20 to -39 |
+| `config/r50_procthor_30c_embodied_sl.yaml`, `config/r50_procthor_100c_embodied_sl.yaml` | `r50_embodied_sl.yaml` scored on the class set's datasets: its `DATASETS.TEST` the set's test split (whose classes are the training classes), val split, `V4_full` train frames and NYU Depth V2; `run.sh` sets `DATASETS.TRAIN` |
 | `meta_arch.py` | `CustomFT_Detic`, Detic's `CustomRCNN` registered as a `META_ARCHITECTURE` for fine-tuning its ROI heads on a train variant's `ObjectViewsDataset`, on the proposals of a frozen teacher copy of the checkpoint's backbone and proposal generator; trained by `main.py` |
-| `main.py` | the fine-tuning of `CustomFT_Detic` on the train split its config names in `DATASETS.TRAIN`, scored on its `DATASETS.TEST` (optimizer: Detic's, honoring `SOLVER.OPTIMIZER` and `SOLVER.BACKBONE_MULTIPLIER`; training frames resized and flipped as `INPUT.MIN_SIZE_TRAIN` and `INPUT.RANDOM_FLIP` say), into `logs/<--run-name, or the config-file stem>/`: `results.json` (last and best evaluation), `metrics.png`, `vocabulary_tsne.png`, `class_ap.png` (per-class AP50 at each evaluation, written in its cell), `vocabulary_similarity.png` (the classes' CLIP cosine similarity × 100, written in its cell), `class_table.csv` (per class: training objects and views, test instances, first, best and last AP50), `box_areas.png` (train and test box sizes), confusion matrices |
-| `config/r50_detic.yaml` | `CustomFT_Detic` on Detic's R50 checkpoint (`Detic_LCOCOI21k_CLIP_R5021k_640b32_4x_ft4x_max-size.pth`), whose FrozenBN backbone the adaptation baselines adapt: the source model, base of every `r50_*` config, its `DATASETS.TEST` procthor8's test set (whose classes are the training classes), its `V4_full` train frames and NYU Depth V2 (`nyu_common_frequent`) |
-| `config/r50_procthor8_embodied_sl.yaml`, `config/r50_procthor8_embodied_sl_{V1_pseudo,V2_drop_add,V3_cls_box_drop_add,V4_full}.yaml` | the reference fine-tune: AdamW 1e-4, the student backbone at × 0.1, training frames at the test scale (800) and never flipped, seed 0, 1,000 iterations evaluated every 500, only `model_final.pth` saved; one config per variant dataset, naming its split in `DATASETS.TRAIN`. Object views are drawn class-balanced, every object of a class as likely whatever its number of views (`balanced_loader`), `V4_full`'s frames uniformly (detectron2's train loader). `DATASETS.SHOTS`, `VIEWS` and `SHOT_SEED` cut object views to a K-shot subset (`object_views_dataset.py`'s `ShotDraw`; 0: all) |
-| `config/r50_procthor8_embodied_sl_V4_full_bgneg.yaml` | `V4_full` with Detic's own `DeticCascadeROIHeads`, which also train on background proposals, instead of `PositiveOnlyDeticCascadeROIHeads`: a training setting, sound only where every object of a frame is labelled |
-| `mean_teacher.py`, `config/r50_procthor8_unsup_mean_teacher.yaml` | the Mean-Teacher baseline on the reference's settings: `main.py`'s training with its labels replaced by a moving-average teacher's detections (score ≥ 0.5) on the `V3_cls_box_drop_add` variant's frames, the student trained on a photometrically augmented copy, the teacher (momentum 0.999) evaluated and reported, into `logs/<--run-name, or the config-file stem>/` |
-| `DATASETS.TEST` (`main.py`, `adapt.py`, `mean_teacher.py`) | the registered splits a run scores (`common/env_utils/dataset_registry.py`, `<run_name>_<split>`): `adapt.py` once, `main.py` and `mean_teacher.py` the first at every evaluation and every one at the last only (their initial scores are the source model's), each in its own vocabulary: the classifier is reset to the split's class names' CLIP embeddings, then back to the training classes, the first's. Logged as `<split>/<task>/...` in `metrics.json` (tasks `AP`, `class_AP`, `tide`, `AP_OCPP`, `class_AP_OCPP`, `tide_OCPP`), and under the first's results in `results.json` |
+| `main.py` | the fine-tuning of `CustomFT_Detic` on the train split its config names in `DATASETS.TRAIN`, scored on its `DATASETS.TEST` (for a K-shot draw, `DATASETS.SHOTS` set, also on the drawn frames themselves, every box labelled: `dataset_registry.py::register_drawn_train_split` writes them as the dataset's `train_k<K>n<N>[_s<seed>]` split; optimizer: Detic's, honoring `SOLVER.OPTIMIZER` and `SOLVER.BACKBONE_MULTIPLIER`; training frames resized and flipped as `INPUT.MIN_SIZE_TRAIN` and `INPUT.RANDOM_FLIP` say), into `logs/<--run-name, or the config-file stem>/` (a `<group>/` prefix files it under `logs/<group>/`: `tfa/` for the K-shot runs, `old/` holds every run before 2026-12-02): `results.json` (last and best evaluation), `metrics.png`, `vocabulary_tsne.png`, `class_ap.png` (per-class AP50 at each evaluation, written in its cell), `vocabulary_similarity.png` (the classes' CLIP cosine similarity × 100, written in its cell), `class_table.csv` (per class: training objects and views, test instances, first, best and last AP50), `box_areas.png` (train and test box sizes), confusion matrices |
+| `config/r50_detic.yaml` | `CustomFT_Detic` on Detic's R50 checkpoint (`Detic_LCOCOI21k_CLIP_R5021k_640b32_4x_ft4x_max-size.pth`): the source model, base of every `r50_*` config, box regression off (`BBOX_REG_LOSS_WEIGHT` 0), its `DATASETS.TEST` procthor_30c's test set (whose classes are the training classes), its `V4_full` train frames and NYU Depth V2 (`nyu_common_frequent`) |
+| `config/r50_embodied_sl.yaml` | the reference fine-tune: AdamW 1e-4, the student backbone at × 0.1, training frames at the test scale (800) and never flipped, seed 0, 1,000 iterations evaluated every 500, only `model_final.pth` saved; each run names its split in `DATASETS.TRAIN`. Object views are drawn class-balanced, every object of a class as likely whatever its number of views (`balanced_loader`), `V4_full`'s frames uniformly (detectron2's train loader). `DATASETS.SHOTS`, `VIEWS` and `SHOT_SEED` cut object views to a K-shot subset (`object_views_dataset.py`'s `ShotDraw`; 0: all) |
+| `MODEL.ROI_HEADS.NAME DeticCascadeROIHeads` (`run.sh`'s `V4_full_bgneg`) | `V4_full` with Detic's own `DeticCascadeROIHeads`, which also train on background proposals, instead of `PositiveOnlyDeticCascadeROIHeads`: a training setting, sound only where every object of a frame is labelled |
+| `DATASETS.TEST` (`main.py`, `score_source.py`) | the registered splits a run scores (`common/env_utils/dataset_registry.py`, `<run_name>_<split>`): `score_source.py` once, `main.py` the first at every evaluation and every one at the last only (their initial scores are the source model's), each in its own vocabulary: the classifier is reset to the split's class names' CLIP embeddings, then back to the training classes, the first's. Logged as `<split>/<task>/...` in `metrics.json` (tasks `AP`, `class_AP`, `tide`, `AP_OCPP`, `class_AP_OCPP`, `tide_OCPP`), and under the first's results in `results.json` |
 | `static_datasets/nyu_depth_v2.py` | NYU Depth V2's labeled subset (all 1,449 frames, fewer than `--max-images`) as such a test set: one box per (class, instance) pair of a frame, `vocabulary.py`'s classes, into `datasets/nyu_{vanilla,common_frequent}` |
 | `static_datasets/sunrgbd.py` | SUN RGB-D's 2D boxes (`SUNRGBDMeta2DBB_v2.mat`), `--max-images` (2,000) random frames but the NYU Depth V2 ones it includes, as such a test set: each box as its filled rectangle, clipped to the image (`common/utils/dataset_writers.py`'s `box_instances`), `vocabulary.py`'s classes, into `datasets/sunrgbd_{vanilla,common_frequent}` |
 | `static_datasets/vocabulary.py` | a static test set's classes, counted on its drawn images (`--max-images`, 2,000 at random, seed 0, `random_subset` in `static_datasets/__init__.py`): raw names grouped by canonical spelling (lowercased, `_`/`-` as spaces, a trailing plural `s` dropped), each named by its most frequent spelling, kept with at least `--min-occurrences` objects: 1 for `<set>_vanilla` (every class), 11 (`MIN_OCCURRENCES`, more than 10, LVIS's rare/common boundary) for `<set>_common_frequent`; the other classes' objects are left unannotated |
@@ -372,44 +369,15 @@ folder `images/planner/` (6.1), and `scene.json` (the scene name), written last;
 | `static_datasets/egoobjects.py` | EgoObjects' eval split (federated, LVIS-format json) as such a test set, each box its filled rectangle |
 | `static_datasets/inspection.py` | the views of a `detection_sources.py` source its notebook (`notebooks/{lvis,objects365,egoobjects}_visualization.ipynb`) draws: example records, its classes `matched_classes` keeps, their object counts against `MIN_OCCURRENCES`, and for a federated source the share of the images showing each matched class where it is annotated exhaustively, not exhaustively, listed absent or unverified |
 | `static_datasets/lvis_class_mosaic.py` | a mosaic of LVIS v1 train images, one row of up to 10 per LVIS class `matched_classes` keeps for `--vocab`, its boxes drawn |
-| `experiment_readme.md` | the plan of the embodied-SL experiments, their names, status and results |
-| `adapt.py` | the adaptation baselines below: the source model adapted by `--method`, scored once on the test set into `logs/<--run-name, or the config-file stem and method>/` (`results.json`, confusion matrices, `adapt.yaml`); run as `r50_procthor8_source` and `r50_procthor8_unsup_norm` |
-| `config/r50_procthor8_unsup_norm.yaml` | NORM's hyperparameters |
-
-## Adaptation baselines (`adapt.py`)
-
-Unsupervised baselines for the fine-tuning: no label, and no training step. Each starts from the source model,
-`CustomFT_Detic` as `main.py` builds it from `--config-file` before any training step, and adapts only the R50
-backbone's FrozenBatchNorm2d layers (`common/vision/test_time_adaptation.py`), in the student and its teacher copy alike,
-but `source_layers` (the ResNet stem's `bottom_up.base.bn1`, as Yoo et al. 2024), kept at their source statistics.
-The test set is then scored once, in scene order.
-
-- **`source`**: no adaptation; one test frame at a time. It must match `main.py`'s iteration-0 AP on the same config.
-- **`norm`** (NORM, Schneider et al. 2020, as in Yoo et al. 2024): each layer normalizes a test batch of B frames, at
-  most `test_batch_size` (4) of one scene, by the source running statistics and the batch's own, the batch's weighted
-  B / (`prior_strength` + B), `prior_strength` = 128. Nothing is kept from one batch to the next.
-
-Each BatchNorm layer has per-channel affine γ, β and running statistics μ_s, σ²_s, loaded from the checkpoint (the
-source statistics); x is its input on a batch, of shape (B, C, H, W), mean and var taken per channel over B, H, W.
-
-```
-norm(model, test frames):
-    replace every FrozenBatchNorm2d but source_layers by an AdaptiveBatchNorm2d with its γ, β, μ_s, σ²_s
-    batches ← test frames in scene order, consecutive frames of one scene, at most test_batch_size (4) per batch
-    for batch in batches:
-        w ← B / (prior_strength + B), B = |batch|, prior_strength = 128
-        run inference on batch; at every AdaptiveBatchNorm2d, on its input x:
-            μ ← (1 − w) · μ_s + w · mean(x)
-            σ² ← (1 − w) · σ²_s + w · var_unbiased(x)
-            y ← γ · (x − μ) / sqrt(σ² + ε) + β                             # μ_s, σ²_s never change
-        score the batch's detections
-```
+| `experiment_readme.md` | the fine-tuning experiments (embodied SL variants, K-shot sets, online annotation): their names, results, questions and next runs |
+| `kshot_pipeline.md` | how the K-shot sets are made, trained and scored: shot pools, collection, view proposal, build, training, evaluation |
+| `score_source.py` | the source baseline: the source model, as `main.py` builds it before any training step, scored once on every `DATASETS.TEST` split into `logs/<--run-name, or the config-file stem and _source>/` (`results.json`, confusion matrices); the unsupervised baselines NORM and Mean-Teacher were removed on 2026-12-02 (within 1.5 AP50 of source, `experiment_readme.md`) |
 
 ## Running
 
 ```bash
 export BASE_DIR=$(pwd) PYTHONNOUSERSITE=1  # HABITAT_DATA already exported, see INSTALL.MD
-CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python habitat_embodied_sl/collect_train.py <scene> habitat_embodied_sl/config/procthor_train20_collection.yaml
+CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python habitat_embodied_sl/collect_train.py <scene> habitat_embodied_sl/config/procthor_train20sc_collection.yaml
 ```
 
 `<scene>` is a train scene; both the renderer and the models run on the GPU `CUDA_VISIBLE_DEVICES` names. Each scene is
@@ -419,7 +387,7 @@ its own call; calls for different scenes can run at once, e.g. one per GPU:
 scenes=(ProcTHOR-Train-0 ProcTHOR-Train-1 ProcTHOR-Train-2)
 for gpu in 1 2 3; do
   CUDA_VISIBLE_DEVICES=$gpu PYTHONPATH=. nohup python habitat_embodied_sl/collect_train.py ${scenes[$gpu - 1]} \
-      habitat_embodied_sl/config/procthor_train20_collection.yaml > collect_${scenes[$gpu - 1]}.log 2>&1 &
+      habitat_embodied_sl/config/procthor_train20sc_collection.yaml > collect_${scenes[$gpu - 1]}.log 2>&1 &
 done
 ```
 
@@ -430,7 +398,7 @@ A scene can be rebuilt alone into the same dataset, one variant or several; a ch
 class set, is another dataset, with its own `run_name`:
 
 ```bash
-CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python habitat_embodied_sl/build_dataset.py <scene> habitat_embodied_sl/config/procthor30_build.yaml \
+CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python habitat_embodied_sl/build_dataset.py <scene> habitat_embodied_sl/config/procthor_30c_build.yaml \
     variant=[V1_pseudo,V2_drop_add,V3_cls_box_drop_add,V4_full]
 ```
 
@@ -438,22 +406,22 @@ The evaluation scenes (ProcTHOR-Val-0 to -39) are recorded raw, one call each (6
 split (ProcTHOR-Val-0 to -19) or the val split (-20 to -39) of the evaluation dataset, without the simulator (6.4):
 
 ```bash
-CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python habitat_embodied_sl/collect_test.py <scene> habitat_embodied_sl/config/procthor_val40_collection.yaml
-PYTHONPATH=. python habitat_embodied_sl/build_eval.py <scene> habitat_embodied_sl/config/procthor30_eval_build.yaml test
+CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python habitat_embodied_sl/collect_test.py <scene> habitat_embodied_sl/config/procthor_val40sc_collection.yaml
+PYTHONPATH=. python habitat_embodied_sl/build_eval.py <scene> raw/procthor_val40sc PROCTHOR_30C test  # datasets/procthor_30c_eval/
 ```
 
 Once every scene of a dataset is written, pool its shards into each split's json, mosaic and class counts, and score the
 train scenes' maps from their `predictions.json` and `ground_truth.json` (4.7, the same in every variant's dataset):
 
 ```bash
-for dataset in procthor30_V1_pseudo procthor30_V2_drop_add procthor30_V3_cls_box_drop_add procthor30_V4_full procthor30_eval; do
+for dataset in procthor_30c_V1_pseudo procthor_30c_V2_drop_add procthor_30c_V3_cls_box_drop_add procthor_30c_V4_full procthor_30c_eval; do
   PYTHONPATH=. python habitat_embodied_sl/merge.py datasets/$dataset
 done
-PYTHONPATH=. python habitat_embodied_sl/evaluate_maps.py datasets/procthor30_V3_cls_box_drop_add
+PYTHONPATH=. python habitat_embodied_sl/evaluate_maps.py datasets/procthor_30c_V3_cls_box_drop_add
 ```
 
 `scripts/procthor_datasets.sh` runs all of the above, collecting once and building every class set of `CLASS_SETS`
-(default procthor30 procthor100), its argument the scenes per split, one worker per GPU of `GPUS` (default 1 2 3);
+(default procthor_30c procthor_100c), its argument the scenes per split, one worker per GPU of `GPUS` (default 1 2 3);
 recorded scenes are skipped, so a 1-scene smoke run's are reused by the full run. `run.sh` then trains on them:
 
 ```bash
@@ -464,7 +432,7 @@ GPUS="1 2 3" RUN_STORE=<folder> nohup bash habitat_embodied_sl/run.sh > outputs/
 
 `tests/test_collect.py` runs every stage end to end, collect, build of every variant, test collection and build, merge
 and map evaluation, on one train scene (ProcTHOR-Train-0) and one test scene (ProcTHOR-Val-7) into
-`tests/testdump/test_collect/` (its four configs as `collection.yaml`, `build.yaml`, `test.yaml` and `eval.yaml`, raw
+`tests/testdump/test_collect/` (its three configs as `collection.yaml`, `build.yaml` and `test.yaml`, raw
 records in `raw/`, datasets in `datasets/`),
 printing that train scene's map metrics, and checks that rebuilding from the raw record writes the same shard:
 
@@ -472,14 +440,12 @@ printing that train scene's map metrics, and checks that rebuilding from the raw
 CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python -m pytest tests/test_collect.py -s
 ```
 
-Once the datasets are merged, the R50 fine-tuning on one variant and one adaptation baseline (`--method source` or
-`norm`) run with the training configs, whose `DATASETS` name the registered splits:
+Once the datasets are merged, the R50 fine-tuning on one variant and the source baseline run with a class set's
+training config, whose `DATASETS.TEST` names the registered splits, the train split given on the command line:
 
 ```bash
-PYTHONPATH=. python habitat_embodied_sl/main.py --config-file habitat_embodied_sl/config/r50_procthor8_embodied_sl_V3_cls_box_drop_add.yaml
-PYTHONPATH=. python habitat_embodied_sl/adapt.py --config-file habitat_embodied_sl/config/r50_detic.yaml --method norm \
-    --run-name r50_procthor8_unsup_norm
+PYTHONPATH=. python habitat_embodied_sl/main.py --config-file habitat_embodied_sl/config/r50_procthor_30c_embodied_sl.yaml \
+    --run-name r50_procthor_30c_embodied_sl_V3_cls_box_drop_add DATASETS.TRAIN '("procthor_30c_V3_cls_box_drop_add_object_ds",)'
+PYTHONPATH=. python habitat_embodied_sl/score_source.py --config-file habitat_embodied_sl/config/r50_procthor_30c_embodied_sl.yaml \
+    --run-name r50_procthor_30c_source
 ```
-
-The source baseline is the same `adapt.py` call with `--method source --run-name r50_procthor8_source`, and
-Mean-Teacher `python habitat_embodied_sl/mean_teacher.py` with its defaults.

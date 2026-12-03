@@ -1,5 +1,5 @@
 """
-ProcTHOR-hab's ProcTHOR-Train-0, a ProcTHOR-Train scene as in habitat_embodied_sl/config/procthor8_collection.yaml, on a
+ProcTHOR-hab's ProcTHOR-Train-0, a ProcTHOR-Train scene as in habitat_embodied_sl/config/procthor_train20sc_collection.yaml, on a
 raw habitat_sim.Simulator shared by the tests: rgb, semantic and depth cameras, lit and sky-painted as ExplorationEnv
 does, its navmesh recomputed (ProcTHOR-hab ships none) and its objects labelled with setup_semantic_labels' object_id *
 1000 + class_id semantic ids. The recomputed navmesh also covers the roof; every agent run starts from the same
@@ -24,7 +24,7 @@ from common.utils.projection_utils import DepthCamera
 
 SCENE_ID = "ProcTHOR-Train-0"
 ENV_NAME = "ProcTHOR-hab"
-VOCAB_NAME = "PROCTHOR100"
+VOCAB_NAME = "PROCTHOR_100C"
 CLASSES = resolve_classes(ENV_NAME, VOCAB_NAME)
 DATASET_CONFIG = resolve_env(ENV_NAME)
 HFOV_DEG = 90.0

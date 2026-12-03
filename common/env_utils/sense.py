@@ -367,16 +367,23 @@ def target_instances(obs: dict, object_ids: set) -> Instances:
     return instances
 
 
-def ground_truth_instances(obs: dict, vocabulary: list, classes: list) -> Instances:
-    """obs' valid ground-truth instances of classes, their class ids remapped from the vocabulary's to classes'."""
-    instances = bbs_instances_as_gt(keep_valid_instances(obs["bbsgt"]["instances"]))
+def class_instances(obs: dict, vocabulary: list, classes: list) -> Instances:
+    """obs' ground-truth instances of classes, their class ids remapped from the vocabulary's to classes', each info's
+    iscrowd set where the area or visibility filter drops it: an evaluation's ignore region."""
+    instances = bbs_instances_as_gt(obs["bbsgt"]["instances"])
     class_ids = {name: idx for idx, name in enumerate(classes)}
     names = [vocabulary[class_id] for class_id in instances.gt_classes.tolist()]
-    kept = [idx for idx, name in enumerate(names) if name in class_ids]
+    kept = [idx for idx, (name, info) in enumerate(zip(names, instances.infos)) if name in class_ids and not info["filtered_class"]]
     instances = instances[kept]
     instances.gt_classes = torch.tensor([class_ids[names[idx]] for idx in kept], dtype=torch.long)
     instances.gt_masks = instances.gt_masks.reshape(len(instances), *instances.image_size)
+    instances.infos = np.array([{**info, "iscrowd": int(not is_valid_info(info))} for info in instances.infos], dtype=object)
     return instances
+
+
+def ground_truth_instances(obs: dict, vocabulary: list, classes: list) -> Instances:
+    """obs' valid ground-truth instances of classes (class_instances without its ignore regions)."""
+    return keep_valid_instances(class_instances(obs, vocabulary, classes))
 
 
 def raw_ground_truth_instances(obs: dict) -> Instances:

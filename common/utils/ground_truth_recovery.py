@@ -29,6 +29,7 @@ class GroundTruthView:
     visibility: float
     occlusion: float
     rle: dict
+    ignore: bool = False  # an evaluation's ignore region: an object too small or too hidden to label
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,7 @@ def encoded_views(frame_id: int, instances: Instances) -> List[GroundTruthView]:
     """One GroundTruthView per ground-truth instance of the frame (bbsgt infos), its mask RLE-encoded."""
     rles = encoded_masks(instances.gt_masks)
     return [
-        GroundTruthView(frame_id, info["object_id"], class_id, info["visibility_fraction"], info["occlusion"], rle)
+        GroundTruthView(frame_id, info["object_id"], class_id, info["visibility_fraction"], info["occlusion"], rle, bool(info.get("iscrowd", 0)))
         for info, class_id, rle in zip(instances.infos, instances.gt_classes.tolist(), rles)
     ]
 
@@ -57,18 +58,19 @@ def views_by_frame(ground_truth_views: List[GroundTruthView]) -> Dict[int, List[
 
 def ground_truth_frame(views: List[GroundTruthView], image_size: tuple) -> Instances:
     """One frame's ground truth from its views (encoded_views), as sense.ground_truth_instances gave it: masks, their
-    boxes, classes and object ids, every view valid (no FILTER_KEYS set); empty for a frame without views."""
+    boxes, classes and object ids, every view valid (no FILTER_KEYS set) but the ignore regions (iscrowd); empty for a
+    frame without views."""
     masks = stacked_masks([view.rle for view in views], image_size)
     ground_truth = Instances(image_size, gt_masks=masks, gt_boxes=BitMasks(masks).get_bounding_boxes())
     ground_truth.gt_classes = torch.tensor([view.class_id for view in views], dtype=torch.long)
-    ground_truth.infos = [{"object_id": view.object_id, **dict.fromkeys(FILTER_KEYS, False)} for view in views]
+    ground_truth.infos = [{"object_id": view.object_id, **dict.fromkeys(FILTER_KEYS, False), "iscrowd": int(view.ignore)} for view in views]
     return ground_truth
 
 
 def annotated_frames(rgbs: Dict[int, np.ndarray], ground_truth_views: List[GroundTruthView]) -> List[Tuple[int, np.ndarray, Instances]]:
-    """(frame id, rgb, ground truth) of every frame of rgbs some ground truth shows, in frame order."""
+    """(frame id, rgb, ground truth) of every frame of rgbs some ground truth shows, an ignore region alone not, in frame order."""
     frame_views = views_by_frame(ground_truth_views)
-    return [(frame_id, rgbs[frame_id], ground_truth_frame(frame_views[frame_id], rgbs[frame_id].shape[:2])) for frame_id in sorted(rgbs) if frame_views[frame_id]]
+    return [(frame_id, rgbs[frame_id], ground_truth_frame(frame_views[frame_id], rgbs[frame_id].shape[:2])) for frame_id in sorted(rgbs) if any(not view.ignore for view in frame_views[frame_id])]
 
 
 def class_id_mapping(from_classes: list, to_classes: list) -> Dict[int, int]:

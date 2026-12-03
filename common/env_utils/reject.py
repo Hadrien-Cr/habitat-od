@@ -1,12 +1,12 @@
 """Interactive accept/reject review for the borderline band of
-hssd400_cross_vocab_mapping.csv's HSSD400 -> vocab CLIP mappings (see
+hssd_400c_cross_vocab_mapping.csv's HSSD_400C -> vocab CLIP mappings (see
 vocab_constants.THRESHOLD / AUTO_ACCEPT_THRESHOLD - this fills in the blank
 "<vocab>_reject" cells left for manual review between those two cutoffs).
 
 Usage:
     common/env_utils/reject.sh <floatmin> <floatmax>
 
-For every (HSSD400 class, vocab) pair whose proximity falls in
+For every (HSSD_400C class, vocab) pair whose proximity falls in
 [floatmin, floatmax] and whose "<vocab>_reject" cell is still blank, prompts
 y (accept -> reject=False), n (reject -> reject=True), or q (quit), writing
 the answer back to the CSV immediately after each response - progress is
@@ -17,7 +17,7 @@ import csv
 import os
 
 BASE_DIR = os.environ["BASE_DIR"]
-CSV_PATH = os.path.join(BASE_DIR, "common", "env_utils", "hssd400_cross_vocab_mapping.csv")
+CSV_PATH = os.path.join(BASE_DIR, "common", "env_utils", "hssd_400c_cross_vocab_mapping.csv")
 _VOCAB_NAMES = ["SCANNET200", "NYU40", "MPCAT40", "COCO80"]
 
 
@@ -43,7 +43,7 @@ def main() -> None:
 
     to_review = []
     for row_i, row in enumerate(data_rows):
-        hssd400_class = row[col_idx["HSSD400"]]
+        hssd_400c_class = row[col_idx["HSSD_400C"]]
         for vocab in _VOCAB_NAMES:
             if row[col_idx[f"{vocab}_reject"]].strip() != "":
                 continue
@@ -52,15 +52,15 @@ def main() -> None:
             except ValueError:
                 continue
             if args.floatmin <= prox <= args.floatmax:
-                to_review.append((row_i, vocab, hssd400_class, row[col_idx[vocab]], prox))
+                to_review.append((row_i, vocab, hssd_400c_class, row[col_idx[vocab]], prox))
 
     print(f"{len(to_review)} entries to review in [{args.floatmin}, {args.floatmax}]")
 
-    for row_i, vocab, hssd400_class, target_class, prox in to_review:
+    for row_i, vocab, hssd_400c_class, target_class, prox in to_review:
         try:
             while True:
                 ans = input(
-                    f"{hssd400_class!r} (HSSD400) -> {target_class!r} ({vocab})  [prox={prox:.4f}]  accept? (y/n/q): "
+                    f"{hssd_400c_class!r} (HSSD_400C) -> {target_class!r} ({vocab})  [prox={prox:.4f}]  accept? (y/n/q): "
                 ).strip().lower()
                 if ans in ("y", "n", "q"):
                     break

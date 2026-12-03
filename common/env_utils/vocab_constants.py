@@ -78,7 +78,7 @@ def make_colors(num, seed=1, ctype=1) -> list[tuple[int,int,int]]:
     return colors
 
 # HSSD-HAB's own native per-object category scheme (hssd-hab_semantic_lexicon.json)
-CLASS_LABELS_HSSD400 = [
+CLASS_LABELS_HSSD_400C = [
     "unknown", "air_conditioner", "air_duct", "animal", "appliance", "aquarium", "arcade_game",
     "art_frame", "art_stand", "awning", "baby_changing_station", "bag", "balcony",
     "balcony_railing", "bar", "bar_cabinet", "barbecue", "barrel", "basin", "basket",
@@ -141,7 +141,7 @@ CLASS_LABELS_HSSD400 = [
     "wood", "wooden_house", "workout_bike", "workstation", "wreath", "yard",
 ]
 
-CLASS_LABELS_HSSD80 = [
+CLASS_LABELS_HSSD_80C = [
     "alarm_clock", "bathtub", "bed", "bench", "bicycle", "blender", "book",
     "bottle", "bowl", "breadbin", "cabinet", "camera", "candle", "car", "carpet",
     "ceiling_lamp", "chair", "chest_of_drawers", "clothing", "coffee_maker", "colander",
@@ -231,13 +231,13 @@ CLASS_LABELS_COCO80 = [
     "toothbrush"
 ]
 
-PROCTHOR_NATIVE_VOCAB = "PROCTHOR100"
+PROCTHOR_NATIVE_VOCAB = "PROCTHOR_100C"
 # ProcTHOR-hab's native categories (configs/object_semantic_id_mapping.json, in its id order), its state and size variants
 PROCTHOR_VARIANT_SUFFIXES = ("Sliced", "Cracked", "Filled", "Full", "Dirty", "Empty", "Small", "Medium", "Large")
 
-# PROCTHOR100: the subset of ProcTHOR-hab's native categories with (occurence in 12000 procthor scenes > 0)
+# PROCTHOR_100C: the subset of ProcTHOR-hab's native categories with (occurence in 12000 procthor scenes > 0)
 # Doorframe (a bare frame, its doorless opening) left out: a doorway is the same frame with its door in it
-CLASS_LABELS_PROCTHOR100 = [
+CLASS_LABELS_PROCTHOR_100C = [
     "unknown", "alarm clock", "apple", "arm chair", "baseball bat", "basket ball", "bed", "book", "boots", "bottle",
     "bowl", "box", "bread", "butter knife", "candle", "cart", "cell phone", "chair", "cloth", "clothes dryer",
     "coffee machine", "coffee table", "counter top", "credit card", "cup", "desk", "desk lamp", "desktop",
@@ -251,19 +251,19 @@ CLASS_LABELS_PROCTHOR100 = [
     "vacuum cleaner", "vase", "washing machine", "watch", "window", "wine bottle",
 ]
 
-# PROCTHOR30: the 30 PROCTHOR100 object classes at least 20 cm long and 10 cm thick most placed in ProcTHOR-Train-0 to -19
+# PROCTHOR_30C: the 30 PROCTHOR_100C object classes at least 20 cm long and 10 cm thick most placed in ProcTHOR-Train-0 to -19
 # and ProcTHOR-Val-0 to -39 (common/env_utils/filter.py), a class set the builds restrict the class-agnostic raw records to
-PROCTHOR30_VOCAB = "PROCTHOR30"
-CLASS_LABELS_PROCTHOR30 = [
+PROCTHOR_30C_VOCAB = "PROCTHOR_30C"
+CLASS_LABELS_PROCTHOR_30C = [
     "alarm clock", "arm chair", "basket ball", "bed", "bowl", "box", "candle", "chair", "counter top", "desk lamp",
     "dining table", "dresser", "floor lamp", "fridge", "garbage can", "house plant", "laptop", "lettuce", "pillow", "plunger",
     "shelving unit", "sink", "soap bottle", "sofa", "statue", "television", "toilet", "tv stand", "vase", "window",
 ]
 
-# HSSD30: the 30 HSSD80 object classes at least 20 cm long and 10 cm thick most placed in HSSD-HAB's train and val
-# scenes (common/env_utils/filter.py), PROCTHOR30's counterpart; none of the 40 most placed is too small, so its 30 most placed
-HSSD30_VOCAB = "HSSD30"
-CLASS_LABELS_HSSD30 = [
+# HSSD_30C: the 30 HSSD_80C object classes at least 20 cm long and 10 cm thick most placed in HSSD-HAB's train and val
+# scenes (common/env_utils/filter.py), PROCTHOR_30C's counterpart; none of the 40 most placed is too small, so its 30 most placed
+HSSD_30C_VOCAB = "HSSD_30C"
+CLASS_LABELS_HSSD_30C = [
     "bed", "book", "bottle", "cabinet", "candle", "carpet", "ceiling_lamp", "chair", "chest_of_drawers", "clothing",
     "couch", "counter", "curtain", "cushion", "drinkware", "mirror", "picture", "plate", "potted_plant", "shelves",
     "stool", "table", "table_lamp", "toilet", "toiletry", "tree", "tv", "vase", "wall_lamp", "wardrobe",
@@ -349,36 +349,36 @@ def generate_mappings(source_vocab: list[str], target_vocab: list[str]):
     return mapping_source_to_target
 
 
-HSSD400_VOCAB_REGISTRY: list[tuple[str, list[str]]] = [
-    ("HSSD80",     CLASS_LABELS_HSSD80),
+HSSD_400C_VOCAB_REGISTRY: list[tuple[str, list[str]]] = [
+    ("HSSD_80C",     CLASS_LABELS_HSSD_80C),
     ("SCANNET200", CLASS_LABELS_SCANNET200),
     ("NYU40",      CLASS_LABELS_NYU40),
     ("MPCAT40",    CLASS_LABELS_MPCAT40),
     ("COCO80",     CLASS_LABELS_COCO80),
 ]
 BASE_DIR = os.environ["BASE_DIR"]
-HSSD400_MAPPING_OUTPUT_PATH = os.path.join(BASE_DIR, "common", "env_utils", "hssd400_cross_vocab_mapping.csv")
+HSSD_400C_MAPPING_OUTPUT_PATH = os.path.join(BASE_DIR, "common", "env_utils", "hssd_400c_cross_vocab_mapping.csv")
 THRESHOLD = 0.875
 AUTO_ACCEPT_THRESHOLD = 0.925  # >= this, the match is confident enough to auto-accept
 
-def create_hssd400_cross_vocab_mapping_csv(output_path: str = HSSD400_MAPPING_OUTPUT_PATH) -> None:
+def create_hssd_400c_cross_vocab_mapping_csv(output_path: str = HSSD_400C_MAPPING_OUTPUT_PATH) -> None:
     mappings = {
-        target_name: generate_mappings(CLASS_LABELS_HSSD400, target_labels)
-        for target_name, target_labels in HSSD400_VOCAB_REGISTRY
+        target_name: generate_mappings(CLASS_LABELS_HSSD_400C, target_labels)
+        for target_name, target_labels in HSSD_400C_VOCAB_REGISTRY
     }
 
-    columns = ["HSSD400"] + [
-        y for name, _ in HSSD400_VOCAB_REGISTRY for y in [name, name + "_proximity", name + "_reject"]
+    columns = ["HSSD_400C"] + [
+        y for name, _ in HSSD_400C_VOCAB_REGISTRY for y in [name, name + "_proximity", name + "_reject"]
     ]
     header = {
-        "HSSD400": f"classes ({len(CLASS_LABELS_HSSD400)}): " + " | ".join(CLASS_LABELS_HSSD400),
-        **{name: f"classes ({len(labels)}): " + " | ".join(labels) for name, labels in HSSD400_VOCAB_REGISTRY},
+        "HSSD_400C": f"classes ({len(CLASS_LABELS_HSSD_400C)}): " + " | ".join(CLASS_LABELS_HSSD_400C),
+        **{name: f"classes ({len(labels)}): " + " | ".join(labels) for name, labels in HSSD_400C_VOCAB_REGISTRY},
     }
 
     rows = []
-    for idx, label in enumerate(CLASS_LABELS_HSSD400):
-        row = {"HSSD400": label}
-        for target_name, target_labels in HSSD400_VOCAB_REGISTRY:
+    for idx, label in enumerate(CLASS_LABELS_HSSD_400C):
+        row = {"HSSD_400C": label}
+        for target_name, target_labels in HSSD_400C_VOCAB_REGISTRY:
             target_idx, target_prox = mappings[target_name][idx]
             row[target_name] = target_labels[target_idx]
             row[target_name + "_proximity"] = str(round(target_prox, 4))
@@ -403,29 +403,29 @@ def create_hssd400_cross_vocab_mapping_csv(output_path: str = HSSD400_MAPPING_OU
     df.to_csv(output_path, index=False, quoting=csv.QUOTE_ALL)
 
 if __name__ == "__main__":
-    create_hssd400_cross_vocab_mapping_csv(HSSD400_MAPPING_OUTPUT_PATH)
+    create_hssd_400c_cross_vocab_mapping_csv(HSSD_400C_MAPPING_OUTPUT_PATH)
     
-_df = pd.read_csv(HSSD400_MAPPING_OUTPUT_PATH).iloc[2:].reset_index(drop=True)
+_df = pd.read_csv(HSSD_400C_MAPPING_OUTPUT_PATH).iloc[2:].reset_index(drop=True)
 
 # register the vocabularies in detectron2's MetadataCatalog
-HSSD400_TO_VOCAB: dict[str, dict[str, str]] = {}
+HSSD_400C_TO_VOCAB: dict[str, dict[str, str]] = {}
 
-for vocab_name, _ in HSSD400_VOCAB_REGISTRY:
-    mapping = _df.set_index("HSSD400")[vocab_name].fillna("unknown").to_dict()
+for vocab_name, _ in HSSD_400C_VOCAB_REGISTRY:
+    mapping = _df.set_index("HSSD_400C")[vocab_name].fillna("unknown").to_dict()
 
-    reject = _df.set_index("HSSD400")[vocab_name + "_reject"].to_dict()
-    HSSD400_TO_VOCAB[vocab_name] = {
+    reject = _df.set_index("HSSD_400C")[vocab_name + "_reject"].to_dict()
+    HSSD_400C_TO_VOCAB[vocab_name] = {
         k: (v if str(reject.get(k)).strip() == "False" else "unknown") for k, v in mapping.items()
     }
 
 VOCABULARIES: dict[str, tuple[list[str], Optional[dict[str, str]], list[tuple[int, int, int]]]] = {
-    "HSSD400": (CLASS_LABELS_HSSD400, None, make_colors(len(CLASS_LABELS_HSSD400), seed=0, ctype=0)),
+    "HSSD_400C": (CLASS_LABELS_HSSD_400C, None, make_colors(len(CLASS_LABELS_HSSD_400C), seed=0, ctype=0)),
 }
-for vocab_name, labels in HSSD400_VOCAB_REGISTRY:
-    VOCABULARIES[vocab_name] = (labels, HSSD400_TO_VOCAB[vocab_name], make_colors(len(labels), seed=0, ctype=0))
-VOCABULARIES[PROCTHOR_NATIVE_VOCAB] = (CLASS_LABELS_PROCTHOR100, None, make_colors(len(CLASS_LABELS_PROCTHOR100), seed=0, ctype=0))
-VOCABULARIES[PROCTHOR30_VOCAB] = (CLASS_LABELS_PROCTHOR30, None, make_colors(len(CLASS_LABELS_PROCTHOR30), seed=0, ctype=0))
-VOCABULARIES[HSSD30_VOCAB] = (CLASS_LABELS_HSSD30, None, make_colors(len(CLASS_LABELS_HSSD30), seed=0, ctype=0))
+for vocab_name, labels in HSSD_400C_VOCAB_REGISTRY:
+    VOCABULARIES[vocab_name] = (labels, HSSD_400C_TO_VOCAB[vocab_name], make_colors(len(labels), seed=0, ctype=0))
+VOCABULARIES[PROCTHOR_NATIVE_VOCAB] = (CLASS_LABELS_PROCTHOR_100C, None, make_colors(len(CLASS_LABELS_PROCTHOR_100C), seed=0, ctype=0))
+VOCABULARIES[PROCTHOR_30C_VOCAB] = (CLASS_LABELS_PROCTHOR_30C, None, make_colors(len(CLASS_LABELS_PROCTHOR_30C), seed=0, ctype=0))
+VOCABULARIES[HSSD_30C_VOCAB] = (CLASS_LABELS_HSSD_30C, None, make_colors(len(CLASS_LABELS_HSSD_30C), seed=0, ctype=0))
 
 for vocab_name, (class_labels, _, colors) in VOCABULARIES.items():
     meta = MetadataCatalog.get(vocab_name)

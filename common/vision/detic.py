@@ -68,11 +68,18 @@ def _detic_path(path: str) -> str:
 
 def detic_cfg(config_file: str, opts: Sequence[str] = ()) -> CfgNode:
     """Detic config_file merged with opts, its weights and metadata paths resolved from DETIC_ROOT. DATASETS.SHOTS, VIEWS
-    and SHOT_SEED are the train split's ShotDraw (common/utils/object_views_dataset.py)."""
+    and SHOT_SEED are the train split's ShotDraw (common/utils/object_views_dataset.py), BASE_SCHEDULE and
+    BASE_EVAL_PERIOD a K-shot run's iterations and evaluation period per shot (main.py; 0 for SOLVER.MAX_ITER's and
+    TEST.EVAL_PERIOD's), SOLVER.FINETUNE_MODEL_KEYWORDS
+    the parameter name keywords CustomFT_Detic trains, all of them when empty, MODEL.GPU_IDLE_RATIO its sleep after every
+    training step and evaluation batch, as a multiple of its duration (detectron_trainer.gpu_idled; 0 for none)."""
     cfg = get_cfg()
     add_centernet_config(cfg)
     add_detic_config(cfg)
     cfg.DATASETS.SHOTS, cfg.DATASETS.VIEWS, cfg.DATASETS.SHOT_SEED = 0, 0, 0
+    cfg.DATASETS.BASE_SCHEDULE, cfg.DATASETS.BASE_EVAL_PERIOD = 0, 0
+    cfg.SOLVER.FINETUNE_MODEL_KEYWORDS = []
+    cfg.MODEL.GPU_IDLE_RATIO = 0.0
     cfg.merge_from_file(config_file)
     cfg.merge_from_list(list(opts))
     cfg.MODEL.WEIGHTS = _detic_path(cfg.MODEL.WEIGHTS)

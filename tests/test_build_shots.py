@@ -1,5 +1,5 @@
 """
-habitat_fewshot_od/build_shots.py on small synthetic raw runs, one like collect_shots.py's and one like scrape_shots.py's,
+habitat_embodied_sl/build_shots.py on small synthetic raw runs, one like collect_shots.py's and one like scrape_shots.py's,
 without the simulator or a GPU: both splits of a dataset must hold the same frames, object_ds labelling the shots' regions
 only and train every region of the dataset's classes, each frame saying which shot and view it is and which classes its
 unmatched proposals may be negatives of. A class whose instances the ground truth doesn't all label must never be
@@ -19,8 +19,8 @@ from common.env_utils.dataset_registry import register_dataset
 from common.utils.coco_utils import write_json
 from common.utils.dataset_writers import box_instances
 from common.utils.object_views_dataset import ObjectViewsDataset, ShotDraw
-from common.utils.raw_scene import RECORD_JSON, save_annotated_frames, save_views
-from habitat_fewshot_od.build_shots import main
+from common.utils.raw_scene import RECORD_JSON, SHOTS_DIR, save_annotated_frames, save_views
+from habitat_embodied_sl.build_shots import main
 
 _SIZE = (64, 64)
 _SCENE = "scene_1"
@@ -45,10 +45,8 @@ def shot(handle: str, class_name: str, object_id: int, views: list) -> dict:
 
 def build(tmp_path: Path, raw_run: Path, vocab_name: str) -> tuple:
     """The object_ds and train jsons main builds from raw_run."""
-    config = tmp_path / "build.yaml"
-    OmegaConf.save({"run_name": "built", "raw_run": str(raw_run), "dataset_root": str(tmp_path / "datasets"), "vocab_name": vocab_name}, config)
-    main(config)
-    root = tmp_path / "datasets" / "built"
+    main(raw_run, vocab_name, tmp_path / "datasets")
+    (root,) = (tmp_path / "datasets").iterdir()
     regions, full = (json.loads((root / split / f"{split}.json").read_text()) for split in ("object_ds", "train"))
     assert {f"{key}.jpg" for key in regions["frames"]} == {image["file_name"] for image in full["images"]}
     assert all((root / "images" / image["file_name"]).exists() for image in full["images"])
@@ -57,11 +55,11 @@ def build(tmp_path: Path, raw_run: Path, vocab_name: str) -> tuple:
 
 @pytest.fixture
 def sim_run(tmp_path: Path) -> Path:
-    """chair, bed and sofa are PROCTHOR30's, spoon is not. Frame 0 shows one labelled chair and one left out, frame 1 two
+    """chair, bed and sofa are PROCTHOR_30C's, spoon is not. Frame 0 shows one labelled chair and one left out, frame 1 two
     labelled chairs, frame 2 a bed and a sofa, another sofa left out beside the labelled one, frame 3 is a spoon's."""
     raw_run, classes = tmp_path / "raw" / "sim", ["spoon", "chair", "bed", "sofa"]
     run_shots = {"chair": [["elsewhere", "failed"], [_SCENE, "chair_a"], [_SCENE, "chair_b"]], "bed": [[_SCENE, "bed_a"]], "spoon": [["spoons", "spoon_a"], [_SCENE, "spoon_b"]]}
-    save_record(raw_run / _SCENE, classes, [[(5, "chair"), (9, "spoon")], [(5, "chair"), (6, "chair")], [(7, "bed"), (8, "sofa")], [(9, "spoon")]], [
+    save_record(raw_run / SHOTS_DIR / _SCENE, classes, [[(5, "chair"), (9, "spoon")], [(5, "chair"), (6, "chair")], [(7, "bed"), (8, "sofa")], [(9, "spoon")]], [
         shot("chair_a", "chair", 5, [
             {"frame_id": 0, "present_classes": ["chair", "spoon"], "unlabelled_classes": ["chair"]},
             {"frame_id": 1, "present_classes": ["chair"], "unlabelled_classes": []},
@@ -70,13 +68,13 @@ def sim_run(tmp_path: Path) -> Path:
         shot("bed_a", "bed", 7, [{"frame_id": 2, "present_classes": ["bed", "sofa"], "unlabelled_classes": ["sofa"]}]),
         shot("spoon_b", "spoon", 9, [{"frame_id": 3, "present_classes": ["spoon"], "unlabelled_classes": []}]),
     ])
-    save_record(raw_run / "elsewhere", classes, [], [shot("failed", "chair", 1, [])])
+    save_record(raw_run / SHOTS_DIR / "elsewhere", classes, [], [shot("failed", "chair", 1, [])])
     OmegaConf.save({"classes": classes, "shots": run_shots}, raw_run / "config.yaml")
     return raw_run
 
 
 def test_both_splits_of_a_sim_run(tmp_path: Path, sim_run: Path):
-    regions, full = build(tmp_path, sim_run, "PROCTHOR30")  # without the "spoons" scene, which only a spoon needs
+    regions, full = build(tmp_path, sim_run, "PROCTHOR_30C")  # without the "spoons" scene, which only a spoon needs
     chair, bed, sofa = 0, 1, 2
     assert regions["info"]["categories"] == ["chair", "bed", "sofa"]
     assert set(regions["frames"]) == {f"{_SCENE}_{frame_id}" for frame_id in range(3)}
@@ -96,8 +94,8 @@ def test_both_splits_of_a_sim_run(tmp_path: Path, sim_run: Path):
 
 
 def test_loaded_records_of_both_splits_agree(tmp_path: Path, sim_run: Path):
-    build(tmp_path, sim_run, "PROCTHOR30")
-    names = [register_dataset(tmp_path / "datasets" / "built" / split) for split in ("object_ds", "train")]
+    build(tmp_path, sim_run, "PROCTHOR_30C")
+    names = [register_dataset(tmp_path / "datasets" / "procthor_30c_sim" / split) for split in ("object_ds", "train")]
     try:
         regions, full = (ObjectViewsDataset(DatasetCatalog.get(name)) for name in names)
         assert MetadataCatalog.get(names[0]).thing_classes == MetadataCatalog.get(names[1]).thing_classes == ["chair", "bed", "sofa"]
@@ -124,11 +122,11 @@ def test_web_classes_sharing_a_prefix(tmp_path: Path):
     """Each class is a scene; only the queried class's labels are exhaustive, and only where they all are in the split."""
     raw_run, classes = tmp_path / "raw" / "web", ["table_lamp", "table"]
     view = {"frame_id": 1, "present_classes": ["table", "table_lamp"]}
-    save_record(raw_run / "table", classes, [[(0, "table")], [(0, "table"), (1, "table"), (2, "table_lamp")]], [shot("0", "table", 0, []), shot("1", "table", 0, [view])])
-    save_record(raw_run / "table_lamp", classes, [[], [(0, "table_lamp")]], [shot("1", "table_lamp", 0, [view])])
+    save_record(raw_run / SHOTS_DIR / "table", classes, [[(0, "table")], [(0, "table"), (1, "table"), (2, "table_lamp")]], [shot("0", "table", 0, []), shot("1", "table", 0, [view])])
+    save_record(raw_run / SHOTS_DIR / "table_lamp", classes, [[], [(0, "table_lamp")]], [shot("1", "table_lamp", 0, [view])])
     OmegaConf.save({"classes": classes}, raw_run / "config.yaml")
     for _ in range(2):  # a rebuild, which first deletes the earlier build's frames
-        regions, full = build(tmp_path, raw_run, "HSSD30")
+        regions, full = build(tmp_path, raw_run, "HSSD_30C")
     lamp, table = regions["info"]["categories"].index("table_lamp"), regions["info"]["categories"].index("table")
     assert set(regions["frames"]) == {"table_1", "table_lamp_1"}
     assert regions["frames"]["table_1"]["shot_rank"] == 1
@@ -139,7 +137,7 @@ def test_web_classes_sharing_a_prefix(tmp_path: Path):
 
 
 def test_incomplete_run_is_refused(tmp_path: Path, sim_run: Path):
-    (sim_run / "elsewhere" / RECORD_JSON).unlink()
+    (sim_run / SHOTS_DIR / "elsewhere" / RECORD_JSON).unlink()
     with pytest.raises(ValueError, match="elsewhere"):
-        build(tmp_path, sim_run, "PROCTHOR30")
+        build(tmp_path, sim_run, "PROCTHOR_30C")
     assert not (tmp_path / "datasets").exists()

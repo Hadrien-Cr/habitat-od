@@ -22,8 +22,8 @@ max_episodes_per_category: 5
 
 object_params:
   env_name: "HSSD-HAB"
-  vocab_name: "HSSD400"
-  min_area_fraction: 5e-4
+  vocab_name: "HSSD_400C"
+  min_area_fraction: 2e-4
   filter_low_visibility: True
   min_mesh_visibility_fraction: 0.2
   max_occlusion: 0.5
