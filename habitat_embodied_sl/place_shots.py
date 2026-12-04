@@ -1,11 +1,11 @@
-"""Records one scene's shots of a K-shot collection config (habitat_embodied_sl/kshot_pipeline.md, Collect; e.g.
+"""Records one scene's shots of a K-shot collection config (habitat_embodied_sl/kshot_pipeline.md, Place; e.g.
 config/small_k_shots.yaml) under <raw_root>/<run_name>/shots/<scene>/: each [scene, handle] shot of the scene is resolved to
 its simulator object (asserted of its listed class), common/env_utils/view_proposal.py proposes its poses, and they are
 rendered best first, at most max_renders, until top_m are verified: the object passes the ground-truth sensor's
 filters, its box stays off the image border, and at least min_visible_share of its surface points project onto its own
 mask. Of those, views_per_object are kept, greedily covering its surface from different angles
 (common/utils/retrieval.py's greedy_coverage), views where it is its class's only object first. Every kept view is a frame
-saved as collect_test.py saves an evaluation scene's (common/utils/raw_scene.py): its rgb as frames/<frame_id>.png and
+saved as explore_test.py saves an evaluation scene's (common/utils/raw_scene.py): its rgb as frames/<frame_id>.png and
 every valid ground-truth instance of it, the shot's object among them, in ground_truth_views.json, so a build can label
 the shots' objects only or their whole frames. scene.json, written last, lists the scene's shots: each one's object id
 in that ground truth, its world box and, per view in selection order, its frame id, box, camera, proposal, the classes
@@ -17,7 +17,7 @@ view_proposal's defaults filled in and its kept classes, which the ground truth'
 
 Usage:
   export BASE_DIR=$(pwd) PYTHONNOUSERSITE=1  # HABITAT_DATA already exported, see INSTALL.MD
-  CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python habitat_embodied_sl/collect_shots.py ProcTHOR-Train-5 habitat_embodied_sl/config/small_k_shots.yaml
+  CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python habitat_embodied_sl/place_shots.py ProcTHOR-Train-5 habitat_embodied_sl/config/small_k_shots.yaml
 """
 import argparse
 import itertools
@@ -166,7 +166,7 @@ def selected_views_at_heights(env: ExplorationEnv, surroundings: Surroundings, m
     return box, rendered, None
 
 
-def collect_shot(env: ExplorationEnv, surroundings: Surroundings, shot: Tuple[str, str], cfg: ViewProposalConfig) -> Tuple[dict, List[dict]]:
+def place_shot(env: ExplorationEnv, surroundings: Surroundings, shot: Tuple[str, str], cfg: ViewProposalConfig) -> Tuple[dict, List[dict]]:
     """shot's (class, handle) record and its views' observations, none when it failed."""
     class_name, handle = shot
     obj = next(obj for obj in get_all_objects(env.get_sim()) if obj.handle == handle)
@@ -221,14 +221,14 @@ def open_scene(scene: str, cfg: DictConfig, max_steps: int) -> Tuple[Exploration
 
 def shot_frames(env: ExplorationEnv, surroundings: Surroundings, shot: Tuple[str, str], cfg: DictConfig, frame_ids: Iterator[int]) -> Tuple[dict, list]:
     """shot's record, its views numbered by frame_ids, and their frames: (frame id, rgb, whole ground truth of cfg's classes)."""
-    record, observations = collect_shot(env, surroundings, shot, ViewProposalConfig(**cfg.view_proposal))
+    record, observations = place_shot(env, surroundings, shot, ViewProposalConfig(**cfg.view_proposal))
     vocabulary = env.get_object_annotation().classes
     frames = [(next(frame_ids), obs["rgb"][:, :, :3], ground_truth_instances(obs, vocabulary, list(cfg.classes))) for obs in observations]
     print(f"{shot[1]} {record['class']}: {record['status']} {record.get('reason', '')}")
     return {**record, "views": [{"frame_id": frame_id, **view} for (frame_id, _, _), view in zip(frames, record["views"])]}, frames
 
 
-def collect_scene(scene: str, cfg: DictConfig, raw_dir: Path) -> None:
+def place_scene(scene: str, cfg: DictConfig, raw_dir: Path) -> None:
     """Collects every shot of scene afresh under raw_dir, its views' frames and their whole ground truth, its scene.json last."""
     shutil.rmtree(raw_dir, ignore_errors=True)
     shots, proposal_cfg = scene_shots(cfg, scene), ViewProposalConfig(**cfg.view_proposal)
@@ -252,7 +252,7 @@ def main(args: argparse.Namespace) -> None:
     if is_recorded(raw_dir) and not args.overwrite:
         print(f"{args.scene} already recorded in {raw_dir}, skipped (--overwrite recollects it)")
     else:
-        collect_scene(args.scene, cfg, raw_dir)
+        place_scene(args.scene, cfg, raw_dir)
     if all(is_recorded(shot_dir(cfg, scene)) for scene in {scene for shots in cfg.shots.values() for scene, _ in shots}):
         save_mosaics(raw_dir.parent.parent)
 

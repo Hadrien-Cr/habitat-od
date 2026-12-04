@@ -9,12 +9,12 @@ boxes at or above labelling.box_threshold that overlap no instance of the querie
 present_classes, the classes of every box at or above labelling.presence_threshold. Within each prompt, a kept box
 overlaps no higher-scoring kept one by more than _NMS_IOU. Grounding DINO boxes a query on unrelated images as surely as
 on the right ones (an apple on Apple's laptops, a cupboard on calligraphy), so the shot is kept only if SigLIP
-classifies its crop as its query, among every class's query and _JUNK_PROMPTS (CropClassifier). Each labelled image is a frame of collect_shots.py's record:
+classifies its crop as its query, among every class's query and _JUNK_PROMPTS (CropClassifier). Each labelled image is a frame of place_shots.py's record:
 its rgb as frames/<frame_id>.png, and every one of those boxes, the shot's as object 0, in ground_truth_views.json, which
 holds these pseudo-labels in place of a ground truth (each mask its filled box, visibility 1 and occlusion 0 unmeasured).
-scene.json, written last, lists the class's images as collect_shots.py's lists shots, with one view each, its boxes'
+scene.json, written last, lists the class's images as place_shots.py's lists shots, with one view each, its boxes'
 scores by object id instead of a camera and a proposal, or the reason it failed; a class with it is skipped unless
---overwrite. Mosaics as collect_shots.py's, drawn once every class is done. The run's first call saves the config, its classes added, as
+--overwrite. Mosaics as place_shots.py's, drawn once every class is done. The run's first call saves the config, its classes added, as
 <raw_root>/<run_name>/config.yaml, and a call with another config fails.
 
 Usage:
@@ -40,7 +40,7 @@ from common.utils.raw_scene import RECORD_JSON, is_recorded, save_annotated_fram
 from common.utils.scrape_images import download_google_images
 from common.vision.grounding_dino import GroundingDino
 from common.vision.siglip import SiglipEncoder
-from habitat_embodied_sl.collect_shots import save_mosaics
+from habitat_embodied_sl.place_shots import save_mosaics
 
 DOWNLOADS_DIR = "downloads"
 _IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png")

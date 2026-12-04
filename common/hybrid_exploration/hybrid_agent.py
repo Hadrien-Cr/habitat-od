@@ -46,7 +46,7 @@ class HybridFrontierAgent(BaseExplorationAgent):
     reach_m) is checked before invoking the planner each step and short-circuits to turning the agent to face the
     object, since DiscretePlanner has no "look at point" concept.
     Its objects are the ObjectBeliefs of its own ObjectTracker, fed every step's lifted detections by update_detections
-    (see habitat_embodied_sl/collect_train.py for usage).
+    (see habitat_embodied_sl/explore_train.py for usage).
     """
 
     map_config: MapConfig

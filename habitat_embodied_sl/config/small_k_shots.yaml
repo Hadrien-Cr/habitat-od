@@ -1,4 +1,4 @@
-# Smoke-test shot collection for habitat_embodied_sl/collect_shots.py (see ../kshot_pipeline.md): 1 shot for each of 5 classes
+# Smoke-test shot collection for habitat_embodied_sl/place_shots.py (see ../kshot_pipeline.md): 1 shot for each of 5 classes
 # over 2 train scenes, covering a repeated template (the 2nd of ProcTHOR-Train-5's 4 identical chairs), large
 # furniture, a wall-facing object and two small objects on surfaces. Records each scene under
 # <raw_root>/<run_name>/shots/<scene>/.

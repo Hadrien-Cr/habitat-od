@@ -40,7 +40,7 @@ git -C third_party/Detic submodule update --init
 ```
 
 ```bash
-# Checkpoints. Detic Swin-B: collect_train.py's detector. Detic R50: the source model of every config/r50_*.yaml
+# Checkpoints. Detic Swin-B: explore_train.py's detector. Detic R50: the source model of every config/r50_*.yaml
 # (main.py, mean_teacher.py, adapt.py). SAM ViT-B: masks prompted with Detic's boxes during collection.
 mkdir -p third_party/Detic/models
 wget --no-check-certificate https://dl.fbaipublicfiles.com/detic/Detic_LCOCOI21k_CLIP_SwinB_896b32_4x_ft4x_max-size.pth -P third_party/Detic/models/
@@ -182,9 +182,9 @@ PYTHONPATH=. python habitat_embodied_sl/static_datasets/egoobjects.py datasets/e
 ```
 
 ```bash
-# Embodied SL datasets and runs (habitat_embodied_sl/README.md). procthor_16sc: record every train scene raw, one collect_train.py
+# Embodied SL datasets and runs (habitat_embodied_sl/README.md). procthor_16sc: record every train scene raw, one explore_train.py
 # call each, build each into every variant's dataset, one build_dataset.py call each listing them, and collect every test scene into
-# the test set, one collect_test.py call each (Running in that README), then pool each dataset's shards. The static test
+# the test set, one explore_test.py call each (Running in that README), then pool each dataset's shards. The static test
 # sets are built above.
 for dataset in procthor_16sc_V1_pseudo procthor_16sc_V2_drop_add procthor_16sc_V3_cls_box_drop_add procthor_16sc_V4_full procthor_16sc_test; do
   PYTHONPATH=. python habitat_embodied_sl/merge.py datasets/$dataset

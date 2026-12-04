@@ -1,5 +1,5 @@
 """Stage 2: builds a train scene's shard of each of its variants' datasets, datasets/<run_name>/, from its record in the
-dataset config's raw run (common/utils/raw_scene.py, written by habitat_embodied_sl/collect_train.py), without the simulator:
+dataset config's raw run (common/utils/raw_scene.py, written by habitat_embodied_sl/explore_train.py), without the simulator:
 the dataset's classes are the raw run's recorded ones its vocab_name has (vocabulary_classes), the record's ground truth
 restricted to them and indexed by them (restricted_scene), and its Detic (the raw run's config.yaml) classifies among every
 recorded class, an object whose class is none of them left out (subset_class_scores).

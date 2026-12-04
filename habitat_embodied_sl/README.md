@@ -1,7 +1,7 @@
 # Retrieval datasets from semantic mapping with class-agnostic detection
 
 Retrieval datasets are built in two stages, each with its own config, one scene per call each, so calls for different
-scenes run in parallel, each on the GPU its caller's `CUDA_VISIBLE_DEVICES` names. Stage 1, `collect_train.py`, needs the
+scenes run in parallel, each on the GPU its caller's `CUDA_VISIBLE_DEVICES` names. Stage 1, `explore_train.py`, needs the
 simulator and records each train scene raw (1.8) under `<raw_root>/<run_name>/<scene>/`, as its collection config
 (`config/procthor_train20sc_collection.yaml`: image sizes, ground-truth filters, detector, fusion, budgets) says, every
 class kept; a raw run's records share that config, saved as `<raw_root>/<run_name>/config.yaml`. Stage 2,
@@ -13,7 +13,7 @@ maps each train scene: `common/hybrid_exploration`'s `HybridFrontierAgent` explo
 class-agnostic `Detector` (`common/vision/detector.py`) segments every frame, and its detections are lifted to 3D and
 fused into concept-graphs objects (`common/utils/concept_graph.py`). The build resolves, filters and classifies them and
 retrieves diverse views of each object into its variant's train split. The evaluation scenes are recorded raw too
-(step 6): `collect_test.py` records their strided frames and ground truth, every class kept, as its collection config
+(step 6): `explore_test.py` records their strided frames and ground truth, every class kept, as its collection config
 (`config/procthor_val40sc_collection.yaml`) says, and `build_eval.py` builds each into the val or test split, COCO fully
 annotated frames, of the evaluation dataset `datasets/<set>_eval/`, as its arguments (the raw run, its class set) say,
 shared by every variant's dataset. Objects the area or visibility filters drop are kept there as ignore regions (`iscrowd`).
@@ -185,7 +185,7 @@ recorded fusion one (`ConceptGraphConfig`, in `scene.json`).
   others' class scores cut to the set's classes, indexed by them; a build whose set is every recorded class keeps all.
 - (4.6) **Map files** (`common/utils/eval_utils.py`): the classified objects go to `<scene>/predictions.json`
   (`predictions_dataset`) and the scene's annotated objects (5.2) to `<scene>/ground_truth.json` (`ground_truth_dataset`,
-  computed by `collect_train.py` before the environment closes, as its `navigable` needs the simulator, and recorded raw (1.8)
+  computed by `explore_train.py` before the environment closes, as its `navigable` needs the simulator, and recorded raw (1.8)
   for the build to write). Each file is a single-scene COCO dataset on the agent's own map grid (its
   `EstimatedMap`, in the reference frame), whose one image holds the grid's size, cell size and RLE masks. The prediction
   file's `navigable` is the explored-and-free cells and `explored` the explored ones. The ground-truth file's `navigable`
@@ -262,7 +262,7 @@ recorded fusion one (`ConceptGraphConfig`, in `scene.json`).
   is in, every ground-truth instance of each annotated (`ground_truth_frame`), the same frames whichever variant it is
   built beside; `main.py` trains on them, and every run scores them as its train set.
 
-### 6. Val and test sets (`collect_test.py`, `evaluation_set.py`, `build_eval.py`), per evaluation scene
+### 6. Val and test sets (`explore_test.py`, `evaluation_set.py`, `build_eval.py`), per evaluation scene
 
 - (6.1) **Explore:** a vanilla `FrontierAgent`, revealing fog of war out to `frontier_agent.visibility_dist_m` (3.0),
   explores the whole scene: until it stops or `frontier_agent.steps` (1000) run out. Its final map and trajectory are
@@ -294,7 +294,7 @@ Each dataset, `datasets/<run_name>/` (`<dataset_root>/<run_name>/`, both from it
 `images/`, and the split folder holds its json, its mosaic, its class counts and a `scenes/` folder of per-scene shards.
 `common/env_utils/dataset_registry.py` registers each split with detectron2 as `<run_name>_<split>`, e.g.
 `procthor_30c_V2_drop_add_object_ds`, `procthor_30c_V4_full_train` or `procthor_30c_eval_test`, the names training configs give
-in `DATASETS.TRAIN` and `DATASETS.TEST`. A `collect_train.py` or `collect_test.py` call whose scene already has a complete
+in `DATASETS.TRAIN` and `DATASETS.TEST`. A `explore_train.py` or `explore_test.py` call whose scene already has a complete
 raw record skips it, unless `--overwrite`; otherwise it first deletes the scene's record, then records it; neither writes
 anything under `datasets/`. A `build_dataset.py` or `build_eval.py` call first deletes what an earlier one wrote for its scene (its
 `<scene>/` folder, shard, frames, retrieval mosaics and their parts, semantic top-down map), leaving the other scenes'
@@ -321,7 +321,7 @@ scene name order, into its json, mosaic and class counts; rerun it after rewriti
 | `train/train_card.yaml`, `val/val_card.yaml`, `test/test_card.yaml` | a COCO split's card (`dataset_writers.py`'s `_save_card`), written when it is merged: its registered name, image, object and ignored region counts, its build's scalar settings, and each class's object and image counts, most objects first |
 
 Each train scene's raw record, `<raw_root>/<run_name>/<scene>/` (`raw_root` from the collection config, `raw/` in the repo, gitignored;
-about 0.3 GB per 1,000-step train scene), lossless so a build from it is a build from `collect_train.py`'s own memory:
+about 0.3 GB per 1,000-step train scene), lossless so a build from it is a build from `explore_train.py`'s own memory:
 
 | file | contents |
 |---|---|
@@ -338,7 +338,7 @@ about 0.3 GB per 1,000-step train scene), lossless so a build from it is a build
 | `exploration_snapshot.png`, `images/planner/` | the scene's last exploration snapshot (1.5), and the planner's dump folder |
 | `predictions_mosaic.jpg`, `ground_truth_mosaic.jpg` | every recorded step's detector predictions and ground truth drawn on its rgb, tile for tile (1.5), split into `<name>_<part>.jpg` of at most 32 rows each |
 
-An evaluation scene's raw record (`collect_test.py`, 6.3), under the same layout, holds only its kept frames' rgb
+An evaluation scene's raw record (`explore_test.py`, 6.3), under the same layout, holds only its kept frames' rgb
 (`frames/<frame>.png`, the frame id its step), their `ground_truth_views.json`, its `decision_frame.png` and planner dump
 folder `images/planner/` (6.1), and `scene.json` (the scene name), written last; about 50 MB per scene.
 
@@ -347,14 +347,14 @@ folder `images/planner/` (6.1), and `scene.json` (the scene name), written last;
 | file | contents |
 |---|---|
 | `build_dataset.py` | stage 2: one train scene's build from its raw record (1.8) into each of its variants' datasets, without the simulator: `build_scene` (steps 2 to 5: resolve → foreground → size-masked classify, retrieval and recovery, once) and, for each variant, `write_variant` into its shard of the variant's object views, or of `V4_full`'s frames, with its `predictions.json`, top-downs and mosaics. The layout and the writers are `common/utils/dataset_writers.py`'s |
-| `collect_train.py` | stage 1: one train scene's raw record (1.8): the exploration loop and `SceneMapper`, which records each step and fuses its detections (step 1) |
+| `explore_train.py` | stage 1: one train scene's raw record (1.8): the exploration loop and `SceneMapper`, which records each step and fuses its detections (step 1) |
 | `evaluate_maps.py` | scores every train scene's `predictions.json` against its `ground_truth.json`, pooled, into `map_eval/` (4.7) |
 | `run.sh` | runs, for each class set of `CLASS_SETS` (default procthor_30c procthor_100c), one per GPU of `GPUS` at a time, longest first, the source baseline (`score_source.py`) and embodied SL on each variant (`main.py`), each on `config/r50_<set>_embodied_sl.yaml` with its train split set on the command line, into `outputs/runs/<run>.log`; with `RUN_STORE` set, each run's logs and checkpoint go to `$RUN_STORE/<run>`, linked back as `logs/<run>` |
 | `merge.py` | pools a dataset's per-scene shards into each split's json, mosaic and class counts (`object_ds/object_ds.json`, `train/train.json`, `val/val.json` or `test/test.json`), once every scene's `build_dataset.py` or `build_eval.py` call is done |
-| `collect_test.py`, `evaluation_set.py` | one evaluation scene's frontier exploration (6.1), its strided frames (6.2) recorded raw (6.3) |
+| `explore_test.py`, `evaluation_set.py` | one evaluation scene's frontier exploration (6.1), its strided frames (6.2) recorded raw (6.3) |
 | `build_eval.py` | one evaluation scene's build from its raw record (`raw_run`) into its split, `val` or `test`, of the evaluation dataset `datasets/<set>_eval/`, restricted to its class set (`vocab_name`, `<set>` the same in lower case; 6.4) |
 | `../scripts/procthor_datasets.sh` | collects the procthor raw runs once and builds every class set of `CLASS_SETS` (default procthor_30c procthor_100c) from them (Running), one worker per GPU of `GPUS` (default 1 2 3), into `outputs/procthor/<job>.log`; its argument, the scenes per split (20), set to 1 for a smoke run |
-| `config/procthor_train20sc_collection.yaml`, `config/procthor_val40sc_collection.yaml` | the collection configs of procthor_30c's raw runs, every class kept: `procthor_train20sc` (ProcTHOR-Train-0 to -19, `collect_train.py`) and `procthor_val40sc` (`run_name`, `raw_root`, `seed`, image size, `object_params`, `frontier_agent`, `frame_stride`: ProcTHOR-Val-0 to -39, `collect_test.py`) |
+| `config/procthor_train20sc_collection.yaml`, `config/procthor_val40sc_collection.yaml` | the collection configs of procthor_30c's raw runs, every class kept: `procthor_train20sc` (ProcTHOR-Train-0 to -19, `explore_train.py`) and `procthor_val40sc` (`run_name`, `raw_root`, `seed`, image size, `object_params`, `frontier_agent`, `frame_stride`: ProcTHOR-Val-0 to -39, `explore_test.py`) |
 | `config/procthor_30c_build.yaml`, `config/procthor_100c_build.yaml` | the dataset configs of the class sets `PROCTHOR_30C` and `PROCTHOR_100C` (`vocab_name`): `<set>_${variant}` from `procthor_train20sc`, one dataset per variant; their evaluation datasets `<set>_eval` take `build_eval.py`'s arguments instead (`raw/procthor_val40sc`, the class set), its `test` split ProcTHOR-Val-0 to -19 and its `val` split -20 to -39 |
 | `config/r50_procthor_30c_embodied_sl.yaml`, `config/r50_procthor_100c_embodied_sl.yaml` | `r50_embodied_sl.yaml` scored on the class set's datasets: its `DATASETS.TEST` the set's test split (whose classes are the training classes), val split, `V4_full` train frames and NYU Depth V2; `run.sh` sets `DATASETS.TRAIN` |
 | `meta_arch.py` | `CustomFT_Detic`, Detic's `CustomRCNN` registered as a `META_ARCHITECTURE` for fine-tuning its ROI heads on a train variant's `ObjectViewsDataset`, on the proposals of a frozen teacher copy of the checkpoint's backbone and proposal generator; trained by `main.py` |
@@ -380,7 +380,7 @@ folder `images/planner/` (6.1), and `scene.json` (the scene name), written last;
 
 ```bash
 export BASE_DIR=$(pwd) PYTHONNOUSERSITE=1  # HABITAT_DATA already exported, see INSTALL.MD
-CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python habitat_embodied_sl/collect_train.py <scene> habitat_embodied_sl/config/procthor_train20sc_collection.yaml
+CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python habitat_embodied_sl/explore_train.py <scene> habitat_embodied_sl/config/procthor_train20sc_collection.yaml
 ```
 
 `<scene>` is a train scene; both the renderer and the models run on the GPU `CUDA_VISIBLE_DEVICES` names. Each scene is
@@ -389,7 +389,7 @@ its own call; calls for different scenes can run at once, e.g. one per GPU:
 ```bash
 scenes=(ProcTHOR-Train-0 ProcTHOR-Train-1 ProcTHOR-Train-2)
 for gpu in 1 2 3; do
-  CUDA_VISIBLE_DEVICES=$gpu PYTHONPATH=. nohup python habitat_embodied_sl/collect_train.py ${scenes[$gpu - 1]} \
+  CUDA_VISIBLE_DEVICES=$gpu PYTHONPATH=. nohup python habitat_embodied_sl/explore_train.py ${scenes[$gpu - 1]} \
       habitat_embodied_sl/config/procthor_train20sc_collection.yaml > collect_${scenes[$gpu - 1]}.log 2>&1 &
 done
 ```
@@ -409,7 +409,7 @@ The evaluation scenes (ProcTHOR-Val-0 to -39) are recorded raw, one call each (6
 split (ProcTHOR-Val-0 to -19) or the val split (-20 to -39) of the evaluation dataset, without the simulator (6.4):
 
 ```bash
-CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python habitat_embodied_sl/collect_test.py <scene> habitat_embodied_sl/config/procthor_val40sc_collection.yaml
+CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python habitat_embodied_sl/explore_test.py <scene> habitat_embodied_sl/config/procthor_val40sc_collection.yaml
 PYTHONPATH=. python habitat_embodied_sl/build_eval.py <scene> raw/procthor_val40sc PROCTHOR_30C test  # datasets/procthor_30c_eval/
 ```
 

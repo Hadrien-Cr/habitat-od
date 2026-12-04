@@ -1,4 +1,4 @@
-"""One object alone in its house, in habitat: collects a view of the object in the full scene (habitat_embodied_sl/collect_shots.py's shot
+"""One object alone in its house, in habitat: collects a view of the object in the full scene (habitat_embodied_sl/place_shots.py's shot
 proposal and verification, as habitat_views.py), then renders that view in the scene with every other object removed, as
 the pipeline renders ProcTHOR-hab (procthor_hab_fixed.py's objects and LINEAR_WORKFLOW, lighting.py's procthor_lights,
 ambient occlusion on), under single_dir(scene, handle): habitat.png, and views.json, the view's camera record and the
@@ -20,7 +20,7 @@ from calibrate import renders, scene_instance, write_dataset
 from common.env_utils.lighting import procthor_lights
 from common.env_utils.linear_shading import LINEAR_WORKFLOW
 from common.env_utils.view_proposal import ViewProposalConfig
-from habitat_embodied_sl.collect_shots import collect_shot, open_scene
+from habitat_embodied_sl.place_shots import place_shot, open_scene
 from procthor_house import single_dir
 
 _CONFIG = Path(__file__).resolve().parents[2] / "habitat_embodied_sl" / "config" / "small_k_shots.yaml"
@@ -38,7 +38,7 @@ def shot_camera(scene: str, shot: tuple) -> dict:
     cfg = OmegaConf.load(_CONFIG)
     proposal_cfg = ViewProposalConfig(**cfg.view_proposal)
     env, surroundings = open_scene(scene, cfg, proposal_cfg.max_renders * len(proposal_cfg.height_offsets_m))
-    record, _ = collect_shot(env, surroundings, shot, proposal_cfg)
+    record, _ = place_shot(env, surroundings, shot, proposal_cfg)
     env.close()
     assert record["status"] == "ok", record.get("reason")
     return record["views"][0]["camera"]

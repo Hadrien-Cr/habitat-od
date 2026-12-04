@@ -1,6 +1,6 @@
 # Map-guided annotation: notation
 
-The notation for `tests/test_collect_al/`: the mapping that builds belief objects from per-step detections (`timeline.py`,
+The notation for `tests/test_explore_annotate/`: the mapping that builds belief objects from per-step detections (`timeline.py`,
 `concept_graph.py`), the classification of the resolved objects (`build_dataset.classified_map`), the uncertainty
 signals (`build_graph.py`) and selection under an oracle budget (`graph_viewer.html`). Values are the
 `procthor_train20sc` collection config and `ConceptGraphConfig`/`ResolveConfig` defaults.

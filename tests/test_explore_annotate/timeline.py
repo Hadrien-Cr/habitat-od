@@ -1,4 +1,4 @@
-"""Replays a mapping record's concept-graph fusion step by step, as collect_train.py's SceneMapper fused it: each
+"""Replays a mapping record's concept-graph fusion step by step, as explore_train.py's SceneMapper fused it: each
 recorded detection lifted and processed (predicted_objects, processed_frame), tagged (step, its index) in place of its
 frame id, then fused (add_processed), so every 3D object's detected_frames holds the detections it took. Each 3D object
 keeps a stable id across steps, the oldest's when objects merge. Every step's record, for timeline.html: its frame with

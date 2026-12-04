@@ -1,7 +1,7 @@
-"""Builds a K-shot dataset <dataset_root>/<run_name>/ from a raw run of collect_shots.py or scrape_shots.py (raw_run), without
+"""Builds a K-shot dataset <dataset_root>/<run_name>/ from a raw run of place_shots.py or scrape_shots.py (raw_run), without
 the simulator or a GPU (kshot_pipeline.md, Build): every successful shot of the run's classes its vocab_name has
 (vocabulary_classes), with every recorded view, as two splits of the same frames of <dataset_root>/<set>_<source>/
-(dataset_config: <set> the vocabulary in lower case, <source> sim for collect_shots.py's runs and web for scrape_shots.py's):
+(dataset_config: <set> the vocabulary in lower case, <source> placed for place_shots.py's runs and web for scrape_shots.py's):
   object_ds/ -- the shots' regions only: each shot an object, labelled in each of its views by its own mask;
   train/ -- all regions: every ground-truth instance of the dataset's classes in those frames (COCO).
 Each split's frames also say which shot and view they are (shot_fields), for K, N and the draw to be picked when a split
@@ -11,8 +11,8 @@ category ids are the split's annotations': class indices in object_ds.json, from
 itself (habitat_embodied_sl/merge.py). The first call saves the config, its classes added, as
 <dataset_root>/<run_name>/config.yaml, and a call with another config fails (save_run_config).
 
-Usage (datasets/procthor_30c_sim/, datasets/hssd_80c_web/):
-  PYTHONPATH=. python habitat_embodied_sl/build_shots.py raw/procthor_20shot PROCTHOR_30C
+Usage (datasets/procthor_30c_placed/, datasets/hssd_80c_web/):
+  PYTHONPATH=. python habitat_embodied_sl/build_shots.py raw/procthor_placed20shot PROCTHOR_30C
   PYTHONPATH=. python habitat_embodied_sl/build_shots.py raw/hssd_web HSSD_80C
 """
 import argparse
@@ -132,7 +132,7 @@ def build_scene(raw_dir: Path, run_cfg: DictConfig, cfg: DictConfig) -> None:
 
 def main(raw_run: Path, vocab_name: str, dataset_root: Path) -> None:
     run_cfg = load_run_config(raw_run)
-    cfg = dataset_config(raw_run, vocab_name, "sim" if "shots" in run_cfg else "web", dataset_root)
+    cfg = dataset_config(raw_run, vocab_name, "placed" if "shots" in run_cfg else "web", dataset_root)
     root = collection_root(cfg)
     cfg.classes = vocabulary_classes(list(run_cfg.classes), cfg.vocab_name)
     scenes = pool_scenes(run_cfg, list(cfg.classes))
@@ -150,7 +150,7 @@ def main(raw_run: Path, vocab_name: str, dataset_root: Path) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("raw_run", type=Path, help="A collect_shots.py or scrape_shots.py raw run, e.g. raw/procthor_20shot.")
+    parser.add_argument("raw_run", type=Path, help="A place_shots.py or scrape_shots.py raw run, e.g. raw/procthor_placed20shot.")
     parser.add_argument("vocab_name", help="The dataset's class set, e.g. PROCTHOR_30C: the raw run's recorded classes it has.")
     parser.add_argument("--dataset-root", type=Path, default=Path(DATASETS_DIR), help="Where the dataset's folder goes.")
     args = parser.parse_args()

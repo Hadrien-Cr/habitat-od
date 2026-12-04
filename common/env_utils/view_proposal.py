@@ -4,7 +4,7 @@ camera at the sensor's height, yawed and pitched (however steep) onto the center
 bounding box. Poses are kept if their floor point is navigable, every box corner inside the image and a top-down line
 from the camera comes near the object's footprint past the walls (WallMap: the cells the scene's meshes fill at every
 one of wall_heights above the floor, the object's own excepted), and ranked by the box's orthographic projected area times the fill's
-closeness to fill_target. Other occlusion is left to the render (habitat_embodied_sl/collect_shots.py): visible_points, the
+closeness to fill_target. Other occlusion is left to the render (habitat_embodied_sl/place_shots.py): visible_points, the
 object's surface points that project onto its own rendered mask, since Bullet's collision shapes (what
 sim.cast_ray tests) can enclose objects resting on others."""
 import itertools

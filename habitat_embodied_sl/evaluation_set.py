@@ -1,6 +1,6 @@
 """Frames of an evaluation scene: a FrontierExplorationAgent explores it until it stops or frontier_agent.steps run
 out, and every step's frame comes with its ground-truth instances, the ones the area and visibility filters drop as
-ignore regions (sense.class_instances); collect_test.py records every frame_stride-th one
+ignore regions (sense.class_instances); explore_test.py records every frame_stride-th one
 showing some valid one, so a scene contributes in proportion to its exploration and every view is as likely to be kept."""
 from pathlib import Path
 from typing import Iterator, Tuple

@@ -230,7 +230,7 @@ DATASETS_DIR = "datasets"
 
 def dataset_config(raw_run: Path, vocab_name: str, source: str, dataset_root: Path) -> DictConfig:
     """The config of a dataset built from raw_run's records, restricted to vocab_name's classes:
-    <dataset_root>/<vocab_name in lower case>_<source>/, e.g. datasets/procthor_30c_sim/."""
+    <dataset_root>/<vocab_name in lower case>_<source>/, e.g. datasets/procthor_30c_placed/."""
     return OmegaConf.create({"run_name": f"{vocab_name.lower()}_{source}", "raw_run": str(raw_run), "dataset_root": str(dataset_root), "vocab_name": vocab_name})
 
 

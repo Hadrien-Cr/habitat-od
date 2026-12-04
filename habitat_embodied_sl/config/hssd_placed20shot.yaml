@@ -1,8 +1,8 @@
-# 20-shot collection for habitat_embodied_sl/collect_shots.py (see ../kshot_pipeline.md): 20 shots of each HSSD_80C class, its first
+# 20-shot collection for habitat_embodied_sl/place_shots.py (see ../kshot_pipeline.md): 20 shots of each HSSD_80C class, its first
 # 20 distinct assets in HSSD-HAB's train split, in scene_splits.yaml's order (shots: filled by
-# ../select_shots.py from shot_selection:). Records each scene under <raw_root>/<run_name>/shots/<scene>/, one collect_shots.py
+# ../select_shots.py from shot_selection:). Records each scene under <raw_root>/<run_name>/shots/<scene>/, one place_shots.py
 # call per scene of shots:, every HSSD_80C class labelled. Vocabulary-agnostic: a build restricts it to its class set (HSSD_30C or HSSD_80C).
-run_name: hssd_20shot
+run_name: hssd_placed20shot
 raw_root: raw  # relative to the repo root scripts run from
 seed: 0
 input_image_size: 1024  # side of the rendered frames, Detic's input

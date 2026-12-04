@@ -9,27 +9,36 @@ K-shot sets are made is in `habitat_embodied_sl/kshot_pipeline.md`, and the over
 
 **Naming**, shared by this file, `habitat_embodied_sl/kshot_pipeline.md` and `ROADMAP.md`:
 - **Experiments** have one letter each: V train variants, S static real datasets, T `ffsod` on the variants, K K-shot
-  sets, O online annotation, R seed repeats, B fewer classes, H HSSD-HAB.
+  sets, O map-guided annotation, R seed repeats, B fewer classes, H HSSD-HAB.
+- **Data, by who chose the viewpoints × who gave the labels.** Viewpoints are *placed* (the camera teleported to
+  viewpoints computed from ground-truth object poses, privileged: `place_shots.py`, the `*_placed20shot` runs, the
+  `placed` source) or *explored* (the agent's own trajectory: `explore_train.py`, `explore_test.py`, the `*sc` runs, the V
+  variants). Labels are *gt* (the simulator's), *pseudo* (the map's own classification) or *annotated* (an oracle
+  labelling a budgeted subset). K is placed × gt, V1 explored × pseudo, V3 and V4 explored × gt, O explored ×
+  annotated. "Oracle" only means budgeted labels, never privileged placement; "online" only means decided while
+  exploring (selection or steering on the live map), the same decision after recording being offline; nothing is
+  named "sim", as everything is simulated. Renamed on 2026-12-04 from `sim`, `*_20shot`, `collect_shots.py`,
+  `retry_shots.py`, `collect_train.py` and `collect_test.py`.
 - **Symbols:** C is the class set (`vocab_name`, e.g. `PROCTHOR_30C`, written `procthor_30c` in names), K the labelled
   objects per class, N the views per object.
 - **Counts in names** say what they count: `<n>c` classes (`procthor_30c`, `HSSD_80C`), `<n>sc` scenes (`hssd_val43sc`,
-  `procthor_16sc`), `<n>shot` objects per class (`procthor_20shot`), `k<K>n<N>` a run's draw. Renamed on 2026-12-02 from
+  `procthor_16sc`), `<n>shot` objects per class (`procthor_placed20shot`), `k<K>n<N>` a run's draw. Renamed on 2026-12-02 from
   `procthor30`, `hssd_val43`, `procthor8` and so on.
 - **Datasets** are `datasets/<set>_<source>/`. The sources are the embodied variants `V1_pseudo`, `V2_drop_add`,
-  `V3_cls_box_drop_add`, `V4_full` and `V5_annotate` (`build_dataset.py`), the shot pools `sim` and `web`
+  `V3_cls_box_drop_add`, `V4_full` and `V5_annotate` (`build_dataset.py`), the shot pools `placed` and `web`
   (`build_shots.py`), and `eval`, the val and test splits (`build_eval.py`). K-shot subsets are drawn when a split is
   loaded (`ObjectViewsDataset`'s `shots`, `views` and `shot_seed`), not built.
 - **Runs** are `<backbone>_<set>_<method>[_<source>][_k<K>[n<N>]][_<negatives>][_s<seed>]`, after their config
   (`config/<run>.yaml`, or for K-shot runs their recipe's config with the split, draw and negatives on the command
   line), and log to `logs/<run>/` (K-shot runs: `logs/tfa/<run>/`; those trained before the proposal fix in `logs/old/tfa_pre_fix/<run>/`).
-  For example: `r50_procthor_16sc_embodied_sl_V3_cls_box_drop_add`, `r50_procthor_30c_ffsod_sim_k10n1_fed`.
+  For example: `r50_procthor_16sc_embodied_sl_V3_cls_box_drop_add`, `r50_procthor_30c_ffsod_placed_k10n1_fed`.
   - **Methods:** `source` (no training, `score_source.py`); `embodied_sl` (V's recipe: the ROI heads and the backbone at
     0.1× on a frozen teacher's proposals, box regression off); `ffsod` (Foundational FSOD's: every ROI head, box
     regression on, backbone and proposals frozen). `unsup_norm` and `unsup_mean_teacher` (no labels) and the TFA
     variants `tfa_rows`, `tfa` and `tfa_imprint` were dropped on 2026-12-02.
   - **Negatives** say what a proposal matched to no labelled box is trained as. No suffix means positive-only: it is
     never a negative. `bgneg` makes it background for every class. `fed` makes it background only for the classes
-    known to be absent from its frame: from the house's map (embodied), the simulator (`sim`) or Grounding DINO
+    known to be absent from its frame: from the house's map (embodied), the simulator (`placed`) or Grounding DINO
     (`web`).
   - **Seeds:** seed 0 has no suffix.
 
@@ -199,15 +208,15 @@ class-agnostic, so per-class NMS at score 0.02 emits each box once per class (so
 - **Shot pools (pipeline step 1), vocabulary-agnostic:** one pool per environment over its largest class set, which every build
   restricts to its own (`procthor_30c` or `procthor_100c`, `hssd_30c` or `hssd_80c`), as `build_eval.py` restricts the
   evaluation records. Shots are selected per class, so a smaller set's shots are the same either way.
-  `config/procthor_20shot.yaml`: 94 PROCTHOR_100C classes, 1,880 shots, 306 scenes. `config/hssd_20shot.yaml`: 82 HSSD_80C
+  `config/procthor_placed20shot.yaml`: 94 PROCTHOR_100C classes, 1,880 shots, 306 scenes. `config/hssd_placed20shot.yaml`: 82 HSSD_80C
   classes, 1,442 shots, 109 scenes (`colander` and `mixing_bowl` are never placed in the train split).
-- **Sim shots (pipeline step 2), N = 4, whole-frame ground truth:** `raw/procthor_20shot/` (1,725 of 1,880 shots) and
-  `raw/hssd_20shot/` (1,209 of 1,442), recorded 2026-12-01 (`top_m` 12, `max_renders` 48). Failures: small objects
+- **Sim shots (pipeline step 2), N = 4, whole-frame ground truth:** `raw/procthor_placed20shot/` (1,725 of 1,880 shots) and
+  `raw/hssd_placed20shot/` (1,209 of 1,442), recorded 2026-12-01 (`top_m` 12, `max_renders` 48). Failures: small objects
   hidden in fridges and containers (57 of 59 failed egg, lettuce, apple, tomato, potato and pen shots out of every
   navmesh viewpoint's line of sight); rugs, which the floor-island rule left no pose (their top lies below the
   navmesh); objects too large to frame whole from inside their room (shower, car, curtain). The last two are fixed in
   `view_proposal.py` (`_FLOOR_ABOVE_TOP_M`, `max_fill` 0.5 → 0.8) and the failed shots of every class under 20
-  successful ones retried with them (`retry_shots.py`, 2026-12-02), each retried shot recording its `view_proposal`. For varied views within the eval ground truth's own filters (occlusion ≤ 0.5, mesh
+  successful ones retried with them (`retry_placed_shots.py`, 2026-12-02), each retried shot recording its `view_proposal`. For varied views within the eval ground truth's own filters (occlusion ≤ 0.5, mesh
   visibility ≥ 0.2), visibility and framing are looser than the defaults: `min_visible_share` 0.4, `fill_sigma` 0.3,
   `n_distances` 4. The first view, the one N = 1 keeps, stays the best-scored. `raw/` is a symlink to
   `/media/datas1/hcrassou/habitat-od-raw` (the repo's disk was 98% full). The former one-view PROCTHOR_30C and HSSD_30C runs (564 and 471 of 600 verified) are
@@ -218,7 +227,7 @@ class-agnostic, so per-class NMS at score 0.02 emits each box once per class (so
 - **N = 4 smoke test** (`small_k_shots.yaml` with `views_per_object` 4, `top_m` 8, `max_renders` 48): all 5 shots got 4
   views. The alarm clock's, apple's and chair's span 110° or more of bearing; the television's and the sofa's, against
   its wall, about 45°, two bearings at two distances.
-- **Smoke tests:** sim, 5 of 5 shots verified (`kshot_pipeline.md`, Smoke test); web, 87 of 90 images labelled (`kshot_pipeline.md`, Web
+- **Smoke tests:** placed, 5 of 5 shots verified (`kshot_pipeline.md`, Smoke test); web, 87 of 90 images labelled (`kshot_pipeline.md`, Web
   shots).
 - **Build (pipeline step 3):** `build_shots.py` writes both splits. `procthor_30c_web` (735 frames: 735 K-region boxes, 2,583 in all)
   and `procthor_100c_web` are built, the other 6 datasets once their pools are recorded. `main.py` picks K, N and the
@@ -229,12 +238,12 @@ class-agnostic, so per-class NMS at score 0.02 emits each box once per class (so
   `roi_heads` trained (`SOLVER.FINETUNE_MODEL_KEYWORDS`), box regression on, AdamW at 3.75e-6, batch 8, 8,000
   iterations, and `FederatedDeticCascadeROIHeads`' loss (`meta_arch.py::federated_class_weights`): a proposal matched to
   no box is a negative for its frame's absent classes and its labelled ones, those with an unlabelled instance there
-  excepted. Checked on CPU on two frames of each `procthor_30c_sim` split.
-- **Not implemented:** `sim_pseudo`'s fields and O. `tfa_rows`, `tfa` and `tfa_imprint`
+  excepted. Checked on CPU on two frames of each `procthor_30c_placed` split.
+- **Not implemented:** `placed_pseudo`'s fields and O. `tfa_rows`, `tfa` and `tfa_imprint`
   were dropped.
 - **Block 1 (2026-12-02/03, K = 10, N = 1, seed 0, before the proposal fix, `logs/old/tfa_pre_fix/`):** test AP, the source at 39.6 (PROCTHOR_30C):
 
-  | negatives | sim, one box | sim, full frame | web, one box | web, full frame |
+  | negatives | placed, one box | placed, full frame | web, one box | web, full frame |
   |---|---|---|---|---|
   | `bgneg` | 43.6 | 58.8 | 38.6 | 38.8 |
   | `fed` | 48.8 | 59.1 | 37.4 | 36.9 |
@@ -284,12 +293,12 @@ Priority: K, then T, then O.
   zero-shot source model, every run's iteration 0, is the floor. Foundational FSOD found the negatives, not the trained
   layers, decide few-shot fine-tuning of an open-vocabulary detector, so the other trained-parameter choices and
   positive-only runs are dropped. Web shots are left out of the plan since 2026-12-03 (block 1: at or under source);
-  their code and datasets stay. Runs `r50_<set>_ffsod_sim[_full]_k<K>n<N>_<negatives>[_s<seed>]`, PROCTHOR_30C first:
+  their code and datasets stay. Runs `r50_<set>_ffsod_placed[_full]_k<K>n<N>_<negatives>[_s<seed>]`, PROCTHOR_30C first:
 
   | block | runs | measures |
   |---|---|---|
   | 1 (K = 10, N = 1, seed 0) | {one box, `_full`} × {`bgneg`, `fed`}, rerun with the proposal fix; PROCTHOR_100C's four | `fed` − `bgneg`: Foundational FSOD's result, `fed` its oracle; `_full` − one box: what labelling every region of the same frames adds |
-  | `sim_pseudo` | `ffsod_sim_pseudo_k10n1_fed`: the sim frames with Grounding DINO's presence fields | the cost of detector-made negatives, which an agent without ground truth would have |
+  | `placed_pseudo` | `ffsod_placed_pseudo_k10n1_fed`: the placed frames with Grounding DINO's presence fields | the cost of detector-made negatives, which an agent without ground truth would have |
   | 2 | the better negatives at K ∈ {1, 5, 10} (N = 1) and at N = 4 (K = 10), 500 × K iterations | the K curve; more views of the same objects for the same oracle labels |
   | R | the block 1 and 2 runs read for per-class claims, seeds 1 and 2 | seed variance |
 
@@ -310,7 +319,7 @@ Priority: K, then T, then O.
   them. It is the same unit as the K-shot sets (one object, its views, one oracle label), so the two compare at an equal
   number of oracle labels.
 
-  **Source:** the embodied SL train records (`habitat_embodied_sl/collect_train.py`, `procthor_train20sc`). The same
+  **Source:** the embodied SL train records (`habitat_embodied_sl/explore_train.py`, `procthor_train20sc`). The same
   exploration, concept-graph objects, classification and retrieved views (steps 1 to 5.1 of
   `habitat_embodied_sl/README.md`) are reused, so this needs no new simulation. An object's views are its retrieved
   views (`retrieval.k`, 10), selected by the same `greedy_coverage` as the shots' N views.
@@ -327,7 +336,7 @@ Priority: K, then T, then O.
        et al. CVPR 2020), so objects whose views disagree come first.
   3. **Annotate.** A selected object takes what the oracle can say about it, the recovery steps of 5.3 applied to it
      alone. An object matching no ground truth is dropped (5.3.1). A matching one takes its ground truth's class (5.3.2)
-     and masks (5.3.4), as the sim shots' oracle boxes. Ground truth the agent never mapped (5.3.3) is not added: the
+     and masks (5.3.4), as the placed shots' oracle boxes. Ground truth the agent never mapped (5.3.3) is not added: the
      agent can't ask about an object it doesn't know. The class-only oracle (5.3.2 without 5.3.4, the agent's own masks)
      is an ablation.
   4. Unselected objects keep their pseudo class and views.

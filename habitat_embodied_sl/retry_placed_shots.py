@@ -1,15 +1,15 @@
-"""Retries, in a K-shot raw run of collect_shots.py, the failed shots of every class with fewer than
+"""Retries, in a K-shot raw run of place_shots.py, the failed shots of every class with fewer than
 shot_selection.shots_per_class successful ones, with the config's current view proposal (common/env_utils/view_proposal.py's
 defaults and its view_proposal overrides), so a class the proposal used to fail on can still reach K: a large object
 then got no pose closer than max_fill allowed, a rug none at all. The short classes are found once, before any retry.
 Each retried shot replaces its failed record in its scene's: its views' frames are added under new frame ids, their
 whole ground truth to ground_truth_views.json, and it records the view_proposal it was collected with, which may differ
 from the run's config.yaml. scene.json is written last. Successful shots and every other class's are left as they were.
-Once every scene is retried, the run's mosaics are drawn again (collect_shots.py's).
+Once every scene is retried, the run's mosaics are drawn again (place_shots.py's).
 One run per call, its scenes one after another, on the GPU CUDA_VISIBLE_DEVICES names.
 
 Usage:
-  CUDA_VISIBLE_DEVICES=3 PYTHONPATH=. python habitat_embodied_sl/retry_shots.py habitat_embodied_sl/config/hssd_20shot.yaml
+  CUDA_VISIBLE_DEVICES=3 PYTHONPATH=. python habitat_embodied_sl/retry_placed_shots.py habitat_embodied_sl/config/hssd_placed20shot.yaml
 """
 import argparse
 import itertools
@@ -25,7 +25,7 @@ from common.env_utils.object_annotations import kept_classes_from_args
 from common.env_utils.view_proposal import ViewProposalConfig
 from common.utils.coco_utils import write_json
 from common.utils.raw_scene import FRAMES_DIR, RECORD_JSON, SHOTS_DIR, load_run_config, load_views, save_annotated_frames, save_views, shot_dir
-from habitat_embodied_sl.collect_shots import open_scene, save_mosaics, shot_frames
+from habitat_embodied_sl.place_shots import open_scene, save_mosaics, shot_frames
 
 
 def scene_records(run_dir: Path) -> Dict[str, List[dict]]:

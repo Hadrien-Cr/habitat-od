@@ -45,9 +45,9 @@ roadmap follows.
 - **Dropped 2026-12-02:** NORM (−0.2 AP) and Mean-Teacher (+1.1 AP, below source under OCPP) baselines.
 - **HSSD eval splits:** `hssd_30c_eval`, `hssd_80c_eval` from `raw/hssd_val43sc` (`build_eval.py`).
 - **K-shot pipeline** (2026-12-01/02, details in `kshot_pipeline.md`):
-  - collection (`collect_shots.py`): `procthor_20shot` 1,725 of 1,880 shots, `hssd_20shot` 1,209 of 1,442, up to 4
+  - collection (`place_shots.py`): `procthor_placed20shot` 1,725 of 1,880 shots, `hssd_placed20shot` 1,209 of 1,442, up to 4
     views each by greedy surface coverage, every view a whole-frame ground-truth record; failed shots of classes under
-    20 retried (`retry_shots.py`); `tests/test_collect_shot.py` after any collection change;
+    20 retried (`retry_placed_shots.py`); `tests/test_place_shot.py` after any collection change;
   - build (`build_shots.py`): `object_ds` (the shot's region) and `train` (every instance) of the same frames, each
     with its shot and federated fields;
   - loading (`object_views_dataset.py`): K, N and the draw picked at load time, object-wise sampling, a fresh draw
@@ -77,12 +77,12 @@ every box labelled; static sets later, from `model_final.pth` (`score_source.py`
    Runs after the fix are in `logs/tfa/`, those before it in `logs/old/tfa_pre_fix/`. Queued 2026-12-03
    (`outputs/ffsod_queue/run_worker.sh`, one worker per GPU, GPU 0 at `MODEL.GPU_IDLE_RATIO 0.5`): the full-frame pair,
    then block 2, then PROCTHOR_100C's four (`r50_procthor_100c_ffsod.yaml`, 94 classes, 935 frames).
-2. [ ] **Recollect the shots at `min_area_fraction` 2e-4:** `raw/procthor_20shot` and `raw/hssd_20shot` were recorded
+2. [ ] **Recollect the shots at `min_area_fraction` 2e-4:** `raw/procthor_placed20shot` and `raw/hssd_placed20shot` were recorded
    at 5e-4 (their own `config.yaml`; smallest train box 22.9 px against 14.5 px in the eval splits), before
    `179a166` set their configs to 2e-4. Their 14–23 px objects are dropped, so `bgneg` trains them as background
-   while the eval counts them. Recollect both (`collect_shots.py`, `retry_shots.py`), rebuild (`build_shots.py`) and
+   while the eval counts them. Recollect both (`place_shots.py`, `retry_placed_shots.py`), rebuild (`build_shots.py`) and
    rerun block 1, the views changing with the looser filter.
-3. [ ] **Scale augmentation:** the shots are framed large. `r50_procthor_100c_ffsod_sim_k10n1_bgneg`'s
+3. [ ] **Scale augmentation:** the shots are framed large. `r50_procthor_100c_ffsod_placed_k10n1_bgneg`'s
    `box_areas.png` has 4% small boxes in train against 20% in val, and val APs 27.6 against APl 58.3.
    `build_train_loader` only resizes to 800 and flips (`detection_utils.build_augmentation`). It ignores the config's
    `INPUT.CUSTOM_AUG EfficientDetResizeCrop` (scale 0.1–2.0 at 640), which Detic and Foundational FSOD train with.
@@ -92,8 +92,8 @@ every box labelled; static sets later, from `model_final.pth` (`score_source.py`
    (`evaluate_grounding_dino.py`) on the val and test splits of `procthor_30c_eval`, `procthor_100c_eval`,
    `hssd_30c_eval` and `hssd_80c_eval`, where not yet scored. Running since 2026-12-03 (`outputs/zero_shot_refs/run.sh`,
    into `logs/r50_source/` and `logs/grounding-dino-base/`).
-5. [ ] **`sim_pseudo`:** Grounding DINO's presence fields on the sim shots against the exact ones, its false-negative
-   rate, and `ffsod_sim_k10n1_fed` trained with them: the cost of detector-made negatives, which an agent without
+5. [ ] **`placed_pseudo`:** Grounding DINO's presence fields on the placed shots against the exact ones, its false-negative
+   rate, and `ffsod_placed_k10n1_fed` trained with them: the cost of detector-made negatives, which an agent without
    ground truth would have.
 6. [ ] **Block 2:** the better negatives at K ∈ {1, 5, 10} (N = 1) and at N = 4 (K = 10); then seeds 1 and 2. Schedule
    scaled with K: 500 × K iterations, evaluated every 125 × K (`DATASETS.BASE_SCHEDULE 500 DATASETS.BASE_EVAL_PERIOD
@@ -106,11 +106,12 @@ every box labelled; static sets later, from `model_final.pth` (`score_source.py`
    storage furniture scored as groups); new class sets (e.g. `PROCTHOR_27C`) only if block 1's confusions inside
    these groups dominate.
 
-## Later: autonomous collection (C)
+## Later: map-guided annotation (C)
 
-- [ ] **O, online annotation (`V5_annotate`):** pseudo-label every mapped object, the oracle labelling a fraction
-  ρ ∈ {0.05, 0.1, 0.2} selected by `random`, `uncertainty`, `novelty` or view `disagreement`, compared with the
-  K-shot sets at equal oracle labels. Then online: selection on the agent's live map, `HybridFrontierAgent` steering
+- [ ] **O, map-guided annotation (`V5_annotate`, explored × annotated):** pseudo-label every mapped object, the oracle
+  labelling a fraction ρ ∈ {0.05, 0.1, 0.2} selected by `random`, `uncertainty`, `novelty` or view `disagreement`
+  (offline, on the recorded map; tools in `tests/test_explore_annotate/`), compared with the K-shot sets (placed × gt)
+  at equal oracle labels. Then online: selection on the agent's live map, `HybridFrontierAgent` steering
   towards the objects it would select, the budget also in agent steps, and hybrid against frontier exploration.
 
 ## Optional

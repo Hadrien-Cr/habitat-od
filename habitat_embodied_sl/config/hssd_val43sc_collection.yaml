@@ -1,6 +1,6 @@
-# Collection config for habitat_embodied_sl/collect_test.py (see ../README.md): records each evaluation scene under
+# Collection config for habitat_embodied_sl/explore_test.py (see ../README.md): records each evaluation scene under
 # <raw_root>/<run_name>/<scene>/, and itself as <raw_root>/<run_name>/config.yaml, which every scene of the run shares.
-# Collected one collect_test.py call per scene, every HSSD_80C class kept so any class set builds from it: HSSD-HAB's 43 val
+# Collected one explore_test.py call per scene, every HSSD_80C class kept so any class set builds from it: HSSD-HAB's 43 val
 # scenes (it has no test split), built by build_eval.py (raw/hssd_val43sc HSSD_30C or HSSD_80C) into their test split (the
 # first 22 in scene_splits.yaml's order) and their val split (the last 21).
 run_name: hssd_val43sc

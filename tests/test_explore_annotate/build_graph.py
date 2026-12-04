@@ -1,4 +1,4 @@
-"""Turns a concept-graph mapping record (collect.py's, or any collect_train.py raw record) into an annotation graph, in
+"""Turns a concept-graph mapping record (collect.py's, or any explore_train.py raw record) into an annotation graph, in
 the spirit of SPAM (arXiv 2404.11426): each resolved object is a node, a 3D track of its detections, whose oracle label
 would propagate to every view of it, and each pair of objects closer than _EDGE_RADIUS an edge, a merge-or-split
 decision. The objects are resolved, filtered and classified as habitat_embodied_sl/build_dataset.py does
@@ -21,9 +21,9 @@ ground-truth objects (scene_context.py); and
 timeline.json, the fusion replayed step by step (timeline.py), with its frames/ and instances/ images, for timeline.html.
 
 Usage (Detic classifies on the GPU CUDA_VISIBLE_DEVICES names):
-  CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python tests/test_collect_al/build_graph.py \
-      tests/test_collect_al/outputs/raw/test_collect_al_200steps/ProcTHOR-Train-0
-  python -m http.server 8765 -d tests/test_collect_al  # then open localhost:8765/graph_viewer.html or timeline.html
+  CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python tests/test_explore_annotate/build_graph.py \
+      tests/test_explore_annotate/outputs/raw/test_collect_al_200steps/ProcTHOR-Train-0
+  python -m http.server 8765 -d tests/test_explore_annotate  # then open localhost:8765/graph_viewer.html or timeline.html
 """
 import argparse
 import json

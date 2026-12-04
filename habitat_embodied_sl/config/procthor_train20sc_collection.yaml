@@ -1,6 +1,6 @@
-# Collection config for habitat_embodied_sl/collect_train.py (stage 1, see ../README.md): records each train scene under
+# Collection config for habitat_embodied_sl/explore_train.py (stage 1, see ../README.md): records each train scene under
 # <raw_root>/<run_name>/<scene>/, and itself as <raw_root>/<run_name>/config.yaml, which every scene of the run shares.
-# Collected one collect_train.py call per scene (../README.md, Running), every class kept so any class set builds from it:
+# Collected one explore_train.py call per scene (../README.md, Running), every class kept so any class set builds from it:
 # ProcTHOR-Train-0 to -19. Built by procthor_30c_build.yaml; its val and test sets are procthor_val40sc_collection.yaml's.
 run_name: procthor_train20sc
 raw_root: raw  # relative to the repo root scripts run from, like the build's dataset_root

@@ -22,7 +22,7 @@ CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python tests/test_match_unity_habitat_sim/ca
 | Script | Env | |
 |---|---|---|
 | `procthor_house.py` | both | output paths |
-| `habitat_views.py` | habitat_od | per scene, up to 6 views (first object of each PROCTHOR_30C class), collected as `habitat_embodied_sl/collect_shots.py` collects shots |
+| `habitat_views.py` | habitat_od | per scene, up to 6 views (first object of each PROCTHOR_30C class), collected as `habitat_embodied_sl/place_shots.py` collects shots |
 | `unity_render.py` | ai2thor | the same views in Unity: `full`, and `ambient_only` (point and directional lights off), the agent moved out of the house |
 | `calibrate.py` | habitat_od | fits the lights on `--fit` scenes, scores every scene: per-view and per-instance color mean absolute error to Unity, mosaics |
 | `align.py` | either | which ProcTHOR-10k house a scene was ported from, and the frame change |

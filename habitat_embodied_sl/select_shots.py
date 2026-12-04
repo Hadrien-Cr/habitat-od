@@ -1,4 +1,4 @@
-"""Fills a K-shot collection config's shots: (kshot_pipeline.md, Shot pool; e.g. config/procthor_20shot.yaml) with each
+"""Fills a K-shot collection config's shots: (kshot_pipeline.md, Shot pool; e.g. config/procthor_placed20shot.yaml) with each
 shot_selection.vocab_name class's first occurrences: going through shot_selection.split's scenes in order (ProcTHOR-hab's by
 index, HSSD-HAB's as its scene_splits.yaml lists them) and each scene's placements in file order, a class's first
 shot_selection.shots_per_class placements of distinct assets (object templates), so its shots never repeat a model; a
@@ -8,7 +8,7 @@ places are printed. Rewrites the config from the line after shots: on, so everyt
 included, stays as written.
 
 Usage:
-  PYTHONPATH=. python habitat_embodied_sl/select_shots.py habitat_embodied_sl/config/procthor_20shot.yaml
+  PYTHONPATH=. python habitat_embodied_sl/select_shots.py habitat_embodied_sl/config/procthor_placed20shot.yaml
 """
 import argparse
 import textwrap

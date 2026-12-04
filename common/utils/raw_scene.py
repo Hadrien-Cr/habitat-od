@@ -1,15 +1,15 @@
-"""A train scene's raw record (RawScene), written by habitat_embodied_sl/collect_train.py (stage 1) and read by
+"""A train scene's raw record (RawScene), written by habitat_embodied_sl/explore_train.py (stage 1) and read by
 habitat_embodied_sl/build_dataset.py (stage 2), which builds the datasets from it without the simulator: every frame (frames/<id>.png rgb, frames/<id>.npz depth, pose and floor height, all lossless so a build from the record is a
-build from collect_train.py's own memory), every frame's detections (detections/<id>.npz, masks RLE-encoded), the fused
+build from explore_train.py's own memory), every frame's detections (detections/<id>.npz, masks RLE-encoded), the fused
 ConceptGraphObjects (fused_objects.npz, ragged fields concatenated with offsets), the depth camera, the
 agent's map grid, the annotated objects, their ground_truth.json on that grid (its navigable cells the simulator's
 navmesh, which a build has no other way to know), the scene's mesh (ground_truth_mesh.glb, what the build tells the
 objects in line of sight of the navmesh from) and the annotated objects' per-frame ground-truth views, and for viewing
 only, their point cloud (ground_truth_point_cloud.ply), and its exploration's last snapshot
 (exploration_snapshot.png). scene.json, the scene and its depth camera, is written last: a record without it is
-incomplete. A test scene's record (save_test_scene, written by habitat_embodied_sl/collect_test.py and read by
+incomplete. A test scene's record (save_test_scene, written by habitat_embodied_sl/explore_test.py and read by
 habitat_embodied_sl/build_eval.py) holds only its kept frames' rgb and their ground-truth views, then its scene.json. A
-K-shot record (habitat_embodied_sl/collect_shots.py, scrape_shots.py) holds the same (save_annotated_frames, save_views),
+K-shot record (habitat_embodied_sl/place_shots.py, scrape_shots.py) holds the same (save_annotated_frames, save_views),
 its scene.json also listing its shots, under <raw_root>/<run_name>/shots/ (shot_dir). The records of a run share <raw_root>/<run_name>/config.yaml, the
 collection config they were made with, completed with its full fusion settings and its kept classes, which their ground
 truth's class ids index (save_run_config): a train scene's fusion and visibility settings are read back from it."""
@@ -62,7 +62,7 @@ class RawScene:
 
 
 def save_run_config(run_dir: Path, cfg: DictConfig) -> None:
-    """Saves cfg as run_dir/config.yaml, the config every scene of a raw run (collect_train.py, collect_test.py) or of a
+    """Saves cfg as run_dir/config.yaml, the config every scene of a raw run (explore_train.py, explore_test.py) or of a
     dataset (build_dataset.py, build_eval.py) shares, or checks that it is the one already saved there."""
     path = run_dir / RUN_CONFIG_YAML
     if path.exists():
@@ -80,7 +80,7 @@ def raw_scene_dir(cfg: DictConfig, scene: str) -> Path:
 
 
 def shot_dir(cfg: DictConfig, name: str) -> Path:
-    """A K-shot run's record of a scene (sim) or class (web), under the run's SHOTS_DIR."""
+    """A K-shot run's record of a scene (placed) or class (web), under the run's SHOTS_DIR."""
     return Path(cfg.raw_root) / cfg.run_name / SHOTS_DIR / name
 
 

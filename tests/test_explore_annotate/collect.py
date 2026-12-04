@@ -1,17 +1,17 @@
-"""Records a train scene's SAM + Detic concept-graph mapping, as habitat_embodied_sl/collect_train.py does with
+"""Records a train scene's SAM + Detic concept-graph mapping, as habitat_embodied_sl/explore_train.py does with
 config/procthor_train20sc_collection.yaml, its run renamed test_collect_al_<steps>steps and recorded under
-tests/test_collect_al/outputs/raw/, for build_graph.py to turn into an annotation graph.
+tests/test_explore_annotate/outputs/raw/, for build_graph.py to turn into an annotation graph.
 
 Usage (on the GPU CUDA_VISIBLE_DEVICES names):
   export BASE_DIR=$(pwd) PYTHONNOUSERSITE=1  # HABITAT_DATA already exported, see INSTALL.MD
-  CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python tests/test_collect_al/collect.py ProcTHOR-Train-0 --steps 1000
+  CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python tests/test_explore_annotate/collect.py ProcTHOR-Train-0 --steps 1000
 """
 import argparse
 from pathlib import Path
 
 from omegaconf import OmegaConf
 
-from habitat_embodied_sl import collect_train
+from habitat_embodied_sl import explore_train
 
 OUTPUT_DIR = Path(__file__).parent / "outputs"
 _COLLECTION_CONFIG = Path(__file__).resolve().parents[2] / "habitat_embodied_sl" / "config" / "procthor_train20sc_collection.yaml"
@@ -30,7 +30,7 @@ def collection_config(steps: int) -> Path:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("scene", help="Train scene to map, e.g. ProcTHOR-Train-0.")
-    parser.add_argument("--steps", type=int, default=1000, help="Exploration steps (collect_train.py's steps_per_scene).")
+    parser.add_argument("--steps", type=int, default=1000, help="Exploration steps (explore_train.py's steps_per_scene).")
     parser.add_argument("--overwrite", action="store_true", help="Remap the scene even if its raw record is complete.")
     args = parser.parse_args()
-    collect_train.main(argparse.Namespace(scene=args.scene, config=str(collection_config(args.steps)), overwrite=args.overwrite))
+    explore_train.main(argparse.Namespace(scene=args.scene, config=str(collection_config(args.steps)), overwrite=args.overwrite))

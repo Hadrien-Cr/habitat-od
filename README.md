@@ -13,7 +13,7 @@ for the results.
 
 | Module | What it does | Docs |
 |---|---|---|
-| `habitat_embodied_sl/` | explores train scenes, maps class-agnostic detections into 3D objects, builds the weakly supervised train variants and the evaluation splits, and fine-tunes Detic on them (`main.py`), against the source model (`score_source.py`); also collects and builds balanced K-shot sets of simulator views and web images (`collect_shots.py`, `scrape_shots.py`, `build_shots.py`), for TFA-style fine-tuning through the same `main.py` | `habitat_embodied_sl/README.md`, `habitat_embodied_sl/kshot_pipeline.md` |
+| `habitat_embodied_sl/` | explores train scenes, maps class-agnostic detections into 3D objects, builds the weakly supervised train variants and the evaluation splits, and fine-tunes Detic on them (`main.py`), against the source model (`score_source.py`); also collects and builds balanced K-shot sets of simulator views and web images (`place_shots.py`, `scrape_shots.py`, `build_shots.py`), for TFA-style fine-tuning through the same `main.py` | `habitat_embodied_sl/README.md`, `habitat_embodied_sl/kshot_pipeline.md` |
 | `habitat_od_search/` | Detic-driven object search on HSSD-rare, with text or image queries | `habitat_od_search/README.md` |
 | `common/` | simulator environments and sensors, vocabularies, dataset registration, mapping, agents, detectors and the shared detectron2 trainer and evaluator | `CLAUDE.md` (Architecture) |
 | repo root | `pretrain.py`, `evaluate.py`, `evaluate_grounding_dino.py`, `evaluate_predictions.py` | below |

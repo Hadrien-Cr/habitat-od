@@ -1,4 +1,4 @@
-# Web-image counterpart of procthor_20shot.yaml for habitat_embodied_sl/scrape_shots.py (see ../kshot_pipeline.md, Web shots): a
+# Web-image counterpart of procthor_placed20shot.yaml for habitat_embodied_sl/scrape_shots.py (see ../kshot_pipeline.md, Web shots): a
 # pool of Bing Images results for each PROCTHOR_100C class, labelled by Grounding DINO. Records each class under
 # <raw_root>/<run_name>/shots/<class>/, one scrape_shots.py call for every class.
 run_name: procthor_web

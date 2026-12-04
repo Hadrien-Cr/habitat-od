@@ -1,7 +1,7 @@
 """Tests for HybridFrontierAgent (common/hybrid_exploration/hybrid_agent.py), standalone: no map is resolved and nothing is
 saved. It explores procthor_scene.py's ProcTHOR-Train-0 from its start_state in exhaustive mode for up to
 _EXPLORATION_STEPS steps, its ObjectTracker fed every step's Detector predictions lifted by concept_graph.py's
-predicted_objects, as collect_train.py feeds it. Agent should satisfy stop conditions: never stuck (no net translation,
+predicted_objects, as explore_train.py feeds it. Agent should satisfy stop conditions: never stuck (no net translation,
 BaseExplorationAgent.is_stuck), and some of the scene explored.
 
 Needs ProcTHOR-hab under HABITAT_DATA/scene_datasets/ai2thor-hab, a GPU, Detic's Swin-B checkpoint under

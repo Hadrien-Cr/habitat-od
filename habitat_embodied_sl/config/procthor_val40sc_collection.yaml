@@ -1,6 +1,6 @@
-# Collection config for habitat_embodied_sl/collect_test.py (see ../README.md): records each evaluation scene under
+# Collection config for habitat_embodied_sl/explore_test.py (see ../README.md): records each evaluation scene under
 # <raw_root>/<run_name>/<scene>/, and itself as <raw_root>/<run_name>/config.yaml, which every scene of the run shares.
-# Collected one collect_test.py call per scene, every class kept so any class set builds from it: ProcTHOR-Val-0 to -39,
+# Collected one explore_test.py call per scene, every class kept so any class set builds from it: ProcTHOR-Val-0 to -39,
 # built by build_eval.py (raw/procthor_val40sc <class set>) into its test split (ProcTHOR-Val-0 to -19) and its val split (-20 to -39).
 run_name: procthor_val40sc
 raw_root: raw  # relative to the repo root scripts run from, like the build's dataset_root

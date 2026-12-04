@@ -2,9 +2,9 @@
 End-to-end run of habitat_embodied_sl's stages, as Running in habitat_embodied_sl/README.md does them, with procthor_30c's
 configs (config/procthor_train20sc_collection.yaml, procthor_30c_build.yaml, procthor_val40sc_collection.yaml,
 the PROCTHOR_30C evaluation build) renamed test_collect and saved under tests/testdump/test_collect/ as collection.yaml,
-build.yaml and test.yaml, its raw records under raw/ there and its datasets under datasets/: collect_train.py
+build.yaml and test.yaml, its raw records under raw/ there and its datasets under datasets/: explore_train.py
 records procthor_scene.py's ProcTHOR-Train-0, build_dataset.py builds it into one dataset per variant in one call,
-datasets/test_collect_<variant>/, collect_test.py records ProcTHOR-Val-7, build_eval.py builds it into the test split of
+datasets/test_collect_<variant>/, explore_test.py records ProcTHOR-Val-7, build_eval.py builds it into the test split of
 datasets/procthor_30c_eval/, merge.py pools each dataset's shards and evaluate_maps.py scores the train scene's map into
 datasets/test_collect_V3_cls_box_drop_add/map_eval/ (metrics.json, confusion_matrix.png), printed. Each stage's saved
 config is the config.yaml of the raw runs and of each dataset, and every script's output is in
@@ -96,9 +96,9 @@ def test_collect_and_build():
     shutil.rmtree(_TESTDUMP_DIR, ignore_errors=True)
     _TESTDUMP_DIR.mkdir(parents=True)
     collection, build, test = _configs()
-    assert "got stuck" not in _run("collect_train.py", SCENE_ID, collection)
+    assert "got stuck" not in _run("explore_train.py", SCENE_ID, collection)
     assert is_recorded(_RAW_RUN / SCENE_ID)
-    _run("collect_test.py", _TEST_SCENE, test)
+    _run("explore_test.py", _TEST_SCENE, test)
     assert is_recorded(_TEST_RAW_RUN / _TEST_SCENE)
     _run("build_eval.py", _TEST_SCENE, str(_TEST_RAW_RUN), "PROCTHOR_30C", "test", "--dataset-root", str(_DATASET_ROOT))
     _run("build_dataset.py", SCENE_ID, build, f"variant=[{','.join((*VARIANTS, FULL_FRAMES))}]")

@@ -1,5 +1,5 @@
 """
-habitat_embodied_sl/collect_shots.py's collect_shot on hard shots of small objects, each in a scene set up as a K-shot
+habitat_embodied_sl/place_shots.py's place_shot on hard shots of small objects, each in a scene set up as a K-shot
 collection does it (collection(): the collection configs' 1024 px frames and ground-truth filters): ProcTHOR-Train-5's
 Apple_8_:0000, a small apple resting on a dining chair's seat, the chair's backrest hiding it from half the bearings
 around it, HSSD-HAB 102816756's kettle 5a2d4315640f464391c6a256818c3c11fdd8f4f6_:0000, on the kitchen counter, and
@@ -12,7 +12,7 @@ camera at the agent's sensor height above its floor point: only the sensors pitc
 frame rendered at input_image_size. With all _VIEWS verified, the last-rendered one must be where the sim's camera
 stands. Each shot's views are
 saved as one row, their box drawn and titled with their fill, mesh visibility fraction and occlusion, as
-tests/testdump/test_collect_shot/<class>.png.
+tests/testdump/test_place_shot/<class>.png.
 
 Needs ProcTHOR-hab (common/env_utils/procthor_hab_fixed.py's dataset) and HSSD-HAB under HABITAT_DATA, each shot skipped
 without its dataset, and a GPU. Runs on the GPU CUDA_VISIBLE_DEVICES names.
@@ -31,11 +31,11 @@ from common.env_utils.env_registry import resolve_env
 from common.env_utils.sense import target_instances
 from common.env_utils.view_proposal import ViewProposalConfig
 from common.utils.plot_utils import PNG_COMPRESS_LEVEL, rows_mosaic
-from habitat_embodied_sl.collect_shots import boxed_shot, collect_shot, open_scene
+from habitat_embodied_sl.place_shots import boxed_shot, place_shot, open_scene
 from procthor_scene import ENV_NAME, VOCAB_NAME
 
-_TESTDUMP_DIR = Path(__file__).parent / "testdump" / "test_collect_shot"
-_COLLECTION_CONFIG = Path(__file__).parents[1] / "habitat_embodied_sl" / "config" / "procthor_20shot.yaml"
+_TESTDUMP_DIR = Path(__file__).parent / "testdump" / "test_place_shot"
+_COLLECTION_CONFIG = Path(__file__).parents[1] / "habitat_embodied_sl" / "config" / "procthor_placed20shot.yaml"
 _COLLECTION_PROPOSAL = ViewProposalConfig(**OmegaConf.load(_COLLECTION_CONFIG).view_proposal)
 _PROPOSAL = replace(_COLLECTION_PROPOSAL, top_m=_COLLECTION_PROPOSAL.views_per_object)
 _VIEWS = _PROPOSAL.views_per_object
@@ -77,7 +77,7 @@ def view_title(view: dict, obs: dict, object_id: int) -> str:
 
 def test_small_object_seen_large_and_unoccluded(scene):
     env, surroundings, shot, image_size = scene
-    record, observations = collect_shot(env, surroundings, shot, _PROPOSAL)
+    record, observations = place_shot(env, surroundings, shot, _PROPOSAL)
     assert record["status"] == "ok", record.get("reason")
     views, rgbs = record["views"], [obs["rgb"][:, :, :3] for obs in observations]
     _TESTDUMP_DIR.mkdir(parents=True, exist_ok=True)

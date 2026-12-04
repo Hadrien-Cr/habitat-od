@@ -81,7 +81,7 @@ def _goal_mask_points(
     depth: np.ndarray, sensor_state: habitat_sim.SixDOFPose, mask: torch.Tensor, camera: DepthCamera, floor_height: float, config: MapConfig,
 ) -> np.ndarray:
     """World points of mask's in-range depth pixels, depth and mask resized to lift_image_size together (the
-    resolution lifting runs at elsewhere, habitat_embodied_sl/collect_train.py::observe_frame), denoised."""
+    resolution lifting runs at elsewhere, habitat_embodied_sl/explore_train.py::observe_frame), denoised."""
     lift_shape = (config.lift_image_size, config.lift_image_size)
     resized_depth = nearest_resized(np.asarray(depth).squeeze(), lift_shape).numpy()
     resized_mask = nearest_resized(mask[None, None].float(), lift_shape)[0, 0].bool()

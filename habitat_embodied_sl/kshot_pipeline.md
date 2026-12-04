@@ -5,8 +5,8 @@ How the K-shot sets are made, trained and scored. Their results, questions and n
 
 Measures how far Detic improves on ProcTHOR-hab and HSSD-HAB when fine-tuned on K labelled objects of each class,
 and whether their views must come from the simulator. Two shot sources are compared on the same classes and test sets:
-- **sim shots:** oracle-labelled objects, N views each, rendered by teleporting to geometrically proposed viewpoints
-  (`collect_shots.py`);
+- **placed shots:** oracle-labelled objects, N views each, rendered by teleporting to geometrically proposed viewpoints
+  (`place_shots.py`);
 - **web shots:** Bing Images results labelled by Grounding DINO (`scrape_shots.py`), one image per object.
 
 The unit throughout is the object: one shot = one object = its N views = one oracle label = one mosaic entry. The
@@ -26,7 +26,7 @@ proposals count as negatives for which classes (the federated loss, Train) is th
 | Detector | Detic R50 (`models/Detic_LCOCOI21k_CLIP_R5021k_640b32_4x_ft4x_max-size.pth`, as `habitat_embodied_sl/config/r50_detic.yaml`), so results compare with the embodied SL runs |
 | Class set C | `PROCTHOR_30C` or `HSSD_30C` (`vocab_constants.py`, chosen by `common/env_utils/filter.py`): every class of C gets shots |
 | Shots | balanced: K shot objects per class. K counts objects, not views or boxes. Drawn at load time from one 20-shot pool per source: seed 0 takes a class's first K shots in the pool's order (sim: distinct assets first, in train-scene order, `select_shots.py`), seeds 1 and 2 a seeded shuffle, so each seed's sets nest, `1 ⊂ 5 ⊂ 10 ⊂ 20`, each shot with its first N views (`views_per_object`, Select views), so N's sets nest too. N = 1 is TFA's protocol (one image per annotated instance) and is the number compared with the literature. Web: its labelled images, in download order for seed 0, N = 1. K ∈ {1, 5, 10, 20}, N ∈ {1, 4} |
-| Labels | sim: the simulator's ground truth (oracle class, box and every other instance of the frame). Web: Grounding DINO's boxes (pseudo) |
+| Labels | placed: the simulator's ground truth (oracle class, box and every other instance of the frame). Web: Grounding DINO's boxes (pseudo) |
 | Fine-tuning | Foundational FSOD's on Detic (`ffsod`): backbone and proposals frozen, every ROI head trained, with `bgneg` or `fed` negatives (Train) |
 | Evaluation | `procthor_30c_eval` and an `hssd_30c_eval` test split; AP on C; NYU-47 for classes outside C |
 
@@ -44,9 +44,9 @@ All steps run from the repo root with `PYTHONPATH=.`, the simulator and model st
 | Step | Script | Simulator | Output |
 |---|---|---|---|
 | 1. Shot pool | `habitat_embodied_sl/select_shots.py <config>` | no | the collection config's `shots:` dict |
-| 2. Collect (sim) | `habitat_embodied_sl/collect_shots.py <scene> <config>` | yes, one call per scene | `raw/<run_name>/shots/<scene>/` |
+| 2. Place (placed) | `habitat_embodied_sl/place_shots.py <scene> <config>` | yes, one call per scene | `raw/<run_name>/shots/<scene>/` |
 | 2'. Web shots | `habitat_embodied_sl/scrape_shots.py <config>` | no (Grounding DINO on the GPU), one call for every class | `raw/<run_name>/shots/<class>/` |
-| 3. Build | `habitat_embodied_sl/build_shots.py <raw run> <class set>`, e.g. `raw/procthor_20shot PROCTHOR_30C` | no (no GPU either), one call per dataset, once its pool is recorded | `datasets/<set>_sim/` or `datasets/<set>_web/`, `object_ds/` (every shot and view, with federated fields) |
+| 3. Build | `habitat_embodied_sl/build_shots.py <raw run> <class set>`, e.g. `raw/procthor_placed20shot PROCTHOR_30C` | no (no GPU either), one call per dataset, once its pool is recorded | `datasets/<set>_placed/` or `datasets/<set>_web/`, `object_ds/` (every shot and view, with federated fields) |
 | 4. Train | `habitat_embodied_sl/main.py --config-file habitat_embodied_sl/config/<run>.yaml --run-name tfa/<run>` | no | `habitat_embodied_sl/logs/tfa/<run>/` |
 | 5. Evaluate | the trainer's `DetectionTasksEvaluator` | no | `coco_instances_results.json`, `results.json` |
 
@@ -99,8 +99,8 @@ shots:
   first placement, in file order. It rewrites the config below its `shots:` line. With `shots_per_class` above 1, a class's shots are its first placements of distinct assets
   (templates), several possibly in one scene, so no two shots show the same model; a class with fewer distinct assets
   in the split is topped up with its first placement in each next scene it has no shot in yet. A shot whose view
-  fails leaves its class without one. `config/procthor_20shot.yaml` (1,880 shots, 306 scenes) and
-  `config/hssd_20shot.yaml` (1,442 shots, 109 scenes) take each PROCTHOR_100C or HSSD_80C class's first 20 distinct
+  fails leaves its class without one. `config/procthor_placed20shot.yaml` (1,880 shots, 306 scenes) and
+  `config/hssd_placed20shot.yaml` (1,442 shots, 109 scenes) take each PROCTHOR_100C or HSSD_80C class's first 20 distinct
   assets, the pool every K ≤ 20 of every class set is built from (Build), labelled with PROCTHOR_100C's or HSSD_80C's
   classes. Every HSSD_30C class has 20 distinct assets in the train split; 12 PROCTHOR_30C classes are topped up from
   further scenes (`basket ball` and `toilet` have 2 distinct assets, `plunger` 3, `sink` 4, `candle` 6).
@@ -111,9 +111,9 @@ shots:
 - The dict can be edited by hand, e.g. to swap a shot whose view is poor. `select_shots.py` only writes a
   starting point.
 
-### 2. Collect (`collect_shots.py`)
+### 2. Place (`place_shots.py`)
 
-Per scene (one call, parallel across GPUs as `collect_train.py`): build the env (`common/env_utils/env_base.py::build_env`),
+Per scene (one call, parallel across GPUs as `explore_train.py`): build the env (`common/env_utils/env_base.py::build_env`),
 and for every shot object of that scene:
 
 1. resolve the shot to the simulator object with its handle, asserted to exist and to be of the listed class by
@@ -131,10 +131,10 @@ follow `common/utils/raw_scene.py` (`save_run_config`, `raw_scene_dir`, `is_reco
 For viewing, `raw/<run_name>/mosaics/<class>.png` shows every saved shot of a class over the run's scenes, one tile
 per shot object, its first view with the box drawn (one object, one tile: its other views aren't shown), 5 objects a
 row. They are drawn only at the end of collection: by the call that finds every
-scene of the config recorded, at the end of `scrape_shots.py`, and again at the end of `retry_shots.py`. Both reuse the retrieval mosaics' row layout
+scene of the config recorded, at the end of `scrape_shots.py`, and again at the end of `retry_placed_shots.py`. Both reuse the retrieval mosaics' row layout
 (`common/utils/retrieval.py`) rather than code of their own.
 
-**Shot record** (`raw/<run_name>/shots/<scene>/`): everything a build needs, with no simulator, saved as `collect_test.py`
+**Shot record** (`raw/<run_name>/shots/<scene>/`): everything a build needs, with no simulator, saved as `explore_test.py`
 saves an evaluation scene (`common/utils/raw_scene.py`: `save_annotated_frames`, `save_views`), so `load_rgbs`,
 `load_views`, `restricted_views` and `annotated_frames` read it. Every kept view is one frame with its **whole** ground
 truth, so one record builds both the shots' regions only and every region of the same frames (Build). The run's
@@ -207,7 +207,7 @@ scaled and posed in world coordinates), its center `c` and bounding-sphere radiu
      counters and vanities lost every candidate (12 of those 15 shots still had none).
 5. **Rank.** Score = projected-area score × `exp(−((ρ − fill_target)/fill_sigma)²)`, so poses near the preferred
    framing come first.
-6. **Verify (render, `collect_shots.py`).** Teleport to the candidates in rank order, at most `max_renders`, until
+6. **Verify (render, `place_shots.py`).** Teleport to the candidates in rank order, at most `max_renders`, until
    `top_m` pass:
    - the ground-truth sensor keeps the target (its collection filters: area, `min_mesh_visibility_fraction` 0.2, the
      gap to its best view, and `max_occlusion` 0.5, the share of its projected box's pixels something nearer blocks)
@@ -275,7 +275,7 @@ renders take 0.3 to 0.5 s each at 1024 × 1024): all 5 verified. Seen in `raw/sm
 ### 2'. Web shots (`scrape_shots.py`)
 
 The web-image counterpart of steps 1 and 2, for comparing simulator shots with scraped ones on the same classes
-(`config/procthor_web.yaml` and `config/hssd_web.yaml`, against the `*_20shot.yaml` sim
+(`config/procthor_web.yaml` and `config/hssd_web.yaml`, against the `*_placed20shot.yaml` placed
 configs). For each `vocab_name` class, one call for all of them:
 
 1. download `images_per_class` (25, K_max 20 with a margin) Bing Images results for the class's name, underscores read
@@ -320,15 +320,15 @@ although it is in the image, which Train's negatives must account for.
 
 ### 3. Build (`build_shots.py`)
 
-One builder for both record kinds, since a web record is a sim record with one view and without the simulator's
+One builder for both record kinds, since a web record is a placed record with one view and without the simulator's
 fields, in one call per dataset (`build_shots.py <raw run> <class set>`), which also pools the splits (`merge.py`). It refuses
-a pool with a scene (web: a class) of its class set left to record, before writing anything. It writes every successful shot with every recorded view, one dataset per source (`<set>_sim`, `<set>_web`),
+a pool with a scene (web: a class) of its class set left to record, before writing anything. It writes every successful shot with every recorded view, one dataset per source (`<set>_placed`, `<set>_web`),
 each with two splits of the same frames, as the embodied SL variants' object views and `V4_full`:
 
 | Split | Annotations | Writer | Registered as |
 |---|---|---|---|
-| `object_ds` (K regions only) | the shot's own instance in each of its views | `ObjectViewsWriter` | `<set>_sim_object_ds`, `<set>_web_object_ds` |
-| `train` (all regions) | every instance of C in those frames (`annotated_frames`) | `CocoFramesWriter` | `<set>_sim_train`, `<set>_web_train` |
+| `object_ds` (K regions only) | the shot's own instance in each of its views | `ObjectViewsWriter` | `<set>_placed_object_ds`, `<set>_web_object_ds` |
+| `train` (all regions) | every instance of C in those frames (`annotated_frames`) | `CocoFramesWriter` | `<set>_placed_train`, `<set>_web_train` |
 
 Both hold the same frames, so for one K, N and draw they differ only in their annotations. They don't cost the same
 labels: K regions is K oracle labels per class, all regions is one per distinct object seen, so its label count is
@@ -342,7 +342,7 @@ first N views.
 K, N and the draw are chosen when the split is loaded, by the training config's `DATASETS.SHOTS`, `DATASETS.VIEWS` and
 `DATASETS.SHOT_SEED` (0, 0, 0: everything; `object_views_dataset.py::ShotDraw`), as for
 the embodied variants' object views. They keep the same frames of both splits. A class's K-shot set is its first K successful shots in the
-pool's order for seed 0 (sim: the config's, distinct assets first; web: download order), or in a seeded shuffle of
+pool's order for seed 0 (placed: the config's, distinct assets first; web: download order), or in a seeded shuffle of
 it for seeds 1 and 2 (by a hash of the seed and the shot, so a class draws the same shots in every class set). Each seed's sets nest, `1 ⊂ 5 ⊂ 10 ⊂ 20`, each shot with its first N views (web 1), so its
 N views nest too. K counts shot objects: a K-shot N-view split holds K·N views per class, fewer where an object
 verified fewer. Sim and web splits of one C and K hold the same number of shot objects per class, so they compare;
@@ -376,7 +376,7 @@ Both splits' loaded records carry their frame's shot (`shot`) and federated fiel
 (`object_views_dataset.py::shot_frame_fields`; `load_coco_json` drops them, so `dataset_registry.py` adds `train`'s),
 every category id mapped to a class index. No loss reads the federated fields yet (Train). detectron2's `DatasetMapper` leaves those record fields in
 place for the model. Both splits register as the embodied SL ones do (`dataset_registry.py`).
-`tests/test_build_shots.py` covers the build and both splits' loading on synthetic sim and web runs, and
+`tests/test_build_shots.py` covers the build and both splits' loading on synthetic placed and web runs, and
 `tests/test_shot_draw.py` the draws and the sampling, both without a GPU.
 
 ### 4. Train: TFA on Detic (`habitat_embodied_sl/main.py`)
@@ -412,7 +412,7 @@ proposal matched to no box is negative for decides whether unlabelled objects ar
 | none (positive-only) | none: only matched proposals train | `PositiveOnlyDeticCascadeROIHeads` (embodied SL) | no negatives at all, so nothing teaches a class's row what it isn't; scores drift up |
 | Detic's fed loss (not run) | the labelled classes and `FED_LOSS_NUM_CAT` others sampled by frequency^0.5 | Detic's `USE_FED_LOSS` | a sampled class can be present unlabelled |
 | Foundational FSOD's deterministic fed loss (not run) | the labelled classes and C minus the classes in the image's full annotations | Foundational FSOD's oracle `DETERMINISTIC_FED_LOSS` | none with exact full annotations, which sims have |
-| `fed`, exact (`sim`) | Build's `(labelled − not_exhaustive) ∪ neg_category_ids` | the sim record's `present_classes` | none: stricter than `detfedloss`, which treats a labelled class as exhaustive even where some of its instances are unannotated |
+| `fed`, exact (`placed`) | Build's `(labelled − not_exhaustive) ∪ neg_category_ids` | the placed record's `present_classes` | none: stricter than `detfedloss`, which treats a labelled class as exhaustive even where some of its instances are unannotated |
 | `fed`, pseudo (`web`) | the same fields, from Grounding DINO's `present_classes` | Foundational FSOD's `pseudo_negatives` (a model's predictions at 0.2 replace the full annotations) | a class Grounding DINO misses is a false negative |
 
 The box predictor subclasses `DeticFastRCNNOutputLayers` so that `sigmoid_cross_entropy_loss`'s class weight is each
@@ -420,10 +420,10 @@ image's mask from its record fields, instead of Detic's frequency-sampled set (F
 `get_fed_loss_inds_deterministic2` builds the same per-image mask from an annotation file). The heads are Detic's
 standard `DeticCascadeROIHeads`, not `PositiveOnlyDeticCascadeROIHeads`, so unmatched proposals reach the loss.
 
-**What the pseudo-negatives cost, measured in-domain:** run `scrape_shots.py`'s labelling on the sim shot images and
+**What the pseudo-negatives cost, measured in-domain:** run `scrape_shots.py`'s labelling on the placed shot images and
 compare its `present_classes` with the record's exact ones. The share of exactly-present classes Grounding DINO misses
 is the false-negative rate web negatives carry (on rendered frames, so a lower bound on web images' own, which have no
-ground truth). Training the sim split with these pseudo fields instead of the exact ones (`sim_pseudo`) isolates the
+ground truth). Training the placed split with these pseudo fields instead of the exact ones (`placed_pseudo`) isolates the
 cost of pseudo negatives from the cost of the web images' domain.
 
 Training draws records with `common/utils/object_views_dataset.py::balanced_loader`, as the embodied SL object-view
@@ -437,7 +437,7 @@ FSOD's for `ffsod` (batch 8, LR 3.75e-6, 8,000 iterations, tuned there for Swin-
 ### 5. Evaluate
 
 - **Test sets:** `procthor_30c_eval` (`build_eval.py`, PROCTHOR_30C, its val and test splits). HSSD-HAB has no test
-  split and no eval set yet: `hssd_30c_eval` is collected with `collect_test.py` on HSSD-HAB's 43 val scenes (HSSD_80C
+  split and no eval set yet: `hssd_30c_eval` is collected with `explore_test.py` on HSSD-HAB's 43 val scenes (HSSD_80C
   labels) and built with `build_eval.py` restricted to HSSD_30C, the scenes split in half into val and test.
 - **Metrics:** AP, AP50, `class_AP`, TIDE, OCPP (the existing evaluator tasks) on C's classes, mean ± std over
   training seeds.
@@ -459,7 +459,7 @@ FSOD's for `ffsod` (batch 8, LR 3.75e-6, 8,000 iterations, tuned there for Swin-
 | `habitat_embodied_sl/build_dataset.py`, `ground_truth_recovery.py` | a `V5_annotate` variant (5.4), `habitat_embodied_sl/README.md` updated with it | online extension |
 | `tfa_coco/fsod/imprint.py` | adapted to Detic's `ZeroShotClassifier` rows | imprinting |
 | Foundational FSOD's `get_fed_loss_inds_deterministic2` (`detic/modeling/utils.py`) | the per-image weight of the box predictor, from record fields | negatives |
-| `common/vision/grounding_dino.py`, `scrape_shots.py`'s labelling | as is | web labels, and the pseudo-negative diagnostic on sim shots |
+| `common/vision/grounding_dino.py`, `scrape_shots.py`'s labelling | as is | web labels, and the pseudo-negative diagnostic on placed shots |
 | `visibility_utils.py` (`camera_basis`, `focal_length_px`, `compute_obj_render_dimensions`) | as is | projection and extents |
 | `raw_scene.py`, `dataset_writers.py`, `dataset_registry.py`, `detectron_trainer.py` | as is | records, COCO writing, registration, training |
 

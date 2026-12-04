@@ -1,6 +1,6 @@
 """Builds an evaluation scene's shard of a split, val or test, of the evaluation dataset <dataset_root>/<set>_eval/
 (dataset_config: <set> its vocab_name in lower case) from its record in raw_run (common/utils/raw_scene.py's
-save_test_scene, written by habitat_embodied_sl/collect_test.py),
+save_test_scene, written by habitat_embodied_sl/explore_test.py),
 without the simulator: the dataset's classes are the raw run's recorded ones its vocab_name has (vocabulary_classes), and
 every recorded frame showing some ground truth of them goes to <split>/, with that ground truth, indexed by them, as its
 annotations. One call per scene, so calls run in parallel, without a GPU; habitat_embodied_sl/merge.py then pools each
@@ -42,7 +42,7 @@ def main(args: argparse.Namespace) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("scene", help="Evaluation scene to build, e.g. ProcTHOR-Val-0.")
-    parser.add_argument("raw_run", type=Path, help="collect_test.py's raw run, e.g. raw/procthor_val40sc.")
+    parser.add_argument("raw_run", type=Path, help="explore_test.py's raw run, e.g. raw/procthor_val40sc.")
     parser.add_argument("vocab_name", help="The dataset's class set, e.g. PROCTHOR_30C, its folder <dataset_root>/procthor_30c_eval/.")
     parser.add_argument("split", choices=SPLITS, help="The split the scene belongs to.")
     parser.add_argument("--dataset-root", type=Path, default=Path(DATASETS_DIR), help="Where the dataset's folder goes.")

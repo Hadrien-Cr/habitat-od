@@ -419,7 +419,7 @@ def _setup_native_semantic_scene(sim, env_name: str, vocab_name: str) -> ObjectA
 
 
 def setup_semantic_labels(sim, env_name: str, vocab_name: str) -> ObjectAnnotation:
-    """Builds the ObjectAnnotation for the scene currently loaded in `sim`, dispatching per
+    """Builds the ObjectAnnotation for the scene currently loaded in `placed`, dispatching per
     env_name (HSSD-HAB/ProcTHOR-hab bake node.semantic_id = object_id * 1000 + class_id;
     MP3D/Gibson-Semantic read their already-unique native per-instance semantic_id as-is - see
     _setup_procthor/_setup_native_semantic_scene and CLAUDE.md for why). Call this again every

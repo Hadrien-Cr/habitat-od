@@ -1,4 +1,4 @@
-"""Collects each given ProcTHOR-hab scene's views with habitat_embodied_sl/collect_shots.py's own proposal and verification:
+"""Collects each given ProcTHOR-hab scene's views with habitat_embodied_sl/place_shots.py's own proposal and verification:
 the first placed object of each PROCTHOR_30C class, in placement order, up to _VIEWS_PER_SCENE, in a scene set up as
 config/small_k_shots.yaml sets collection scenes up. Saves each verified view under scene_dir(scene): its rgb as
 habitat_<class>.png (ExplorationEnv's rendering, the one datasets are built from) and, in views.json, its camera record and
@@ -21,7 +21,7 @@ from common.env_utils.sense import ground_truth_instances
 from common.env_utils.view_proposal import ViewProposalConfig
 from common.env_utils.vocab_constants import CLASS_LABELS_PROCTHOR_30C
 from common.utils.coco_utils import encoded_masks, json_rle
-from habitat_embodied_sl.collect_shots import collect_shot, open_scene
+from habitat_embodied_sl.place_shots import place_shot, open_scene
 from procthor_house import scene_dir, views_json
 
 _CONFIG = Path(__file__).resolve().parents[2] / "habitat_embodied_sl" / "config" / "small_k_shots.yaml"
@@ -40,7 +40,7 @@ def collect_views(scene: str, shots: list, cfg) -> list:
     env, surroundings = open_scene(scene, cfg, proposal_cfg.max_renders * len(proposal_cfg.height_offsets_m) * len(shots))
     views, classes = [], env.get_object_annotation().classes
     for class_name, handle in shots:
-        record, observations = collect_shot(env, surroundings, (class_name, handle), proposal_cfg)
+        record, observations = place_shot(env, surroundings, (class_name, handle), proposal_cfg)
         print(f"{scene} {class_name} {handle}: {record['status']} {record.get('reason', '')}")
         if not observations:
             continue

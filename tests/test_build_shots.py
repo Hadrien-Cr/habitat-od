@@ -1,5 +1,5 @@
 """
-habitat_embodied_sl/build_shots.py on small synthetic raw runs, one like collect_shots.py's and one like scrape_shots.py's,
+habitat_embodied_sl/build_shots.py on small synthetic raw runs, one like place_shots.py's and one like scrape_shots.py's,
 without the simulator or a GPU: both splits of a dataset must hold the same frames, object_ds labelling the shots' regions
 only and train every region of the dataset's classes, each frame saying which shot and view it is and which classes its
 unmatched proposals may be negatives of. A class whose instances the ground truth doesn't all label must never be
@@ -54,10 +54,10 @@ def build(tmp_path: Path, raw_run: Path, vocab_name: str) -> tuple:
 
 
 @pytest.fixture
-def sim_run(tmp_path: Path) -> Path:
+def placed_run(tmp_path: Path) -> Path:
     """chair, bed and sofa are PROCTHOR_30C's, spoon is not. Frame 0 shows one labelled chair and one left out, frame 1 two
     labelled chairs, frame 2 a bed and a sofa, another sofa left out beside the labelled one, frame 3 is a spoon's."""
-    raw_run, classes = tmp_path / "raw" / "sim", ["spoon", "chair", "bed", "sofa"]
+    raw_run, classes = tmp_path / "raw" / "placed", ["spoon", "chair", "bed", "sofa"]
     run_shots = {"chair": [["elsewhere", "failed"], [_SCENE, "chair_a"], [_SCENE, "chair_b"]], "bed": [[_SCENE, "bed_a"]], "spoon": [["spoons", "spoon_a"], [_SCENE, "spoon_b"]]}
     save_record(raw_run / SHOTS_DIR / _SCENE, classes, [[(5, "chair"), (9, "spoon")], [(5, "chair"), (6, "chair")], [(7, "bed"), (8, "sofa")], [(9, "spoon")]], [
         shot("chair_a", "chair", 5, [
@@ -73,8 +73,8 @@ def sim_run(tmp_path: Path) -> Path:
     return raw_run
 
 
-def test_both_splits_of_a_sim_run(tmp_path: Path, sim_run: Path):
-    regions, full = build(tmp_path, sim_run, "PROCTHOR_30C")  # without the "spoons" scene, which only a spoon needs
+def test_both_splits_of_a_placed_run(tmp_path: Path, placed_run: Path):
+    regions, full = build(tmp_path, placed_run, "PROCTHOR_30C")  # without the "spoons" scene, which only a spoon needs
     chair, bed, sofa = 0, 1, 2
     assert regions["info"]["categories"] == ["chair", "bed", "sofa"]
     assert set(regions["frames"]) == {f"{_SCENE}_{frame_id}" for frame_id in range(3)}
@@ -93,9 +93,9 @@ def test_both_splits_of_a_sim_run(tmp_path: Path, sim_run: Path):
     assert [frame["not_exhaustive_category_ids"] for frame in frames] == [[1], [], [3]]
 
 
-def test_loaded_records_of_both_splits_agree(tmp_path: Path, sim_run: Path):
-    build(tmp_path, sim_run, "PROCTHOR_30C")
-    names = [register_dataset(tmp_path / "datasets" / "procthor_30c_sim" / split) for split in ("object_ds", "train")]
+def test_loaded_records_of_both_splits_agree(tmp_path: Path, placed_run: Path):
+    build(tmp_path, placed_run, "PROCTHOR_30C")
+    names = [register_dataset(tmp_path / "datasets" / "procthor_30c_placed" / split) for split in ("object_ds", "train")]
     try:
         regions, full = (ObjectViewsDataset(DatasetCatalog.get(name)) for name in names)
         assert MetadataCatalog.get(names[0]).thing_classes == MetadataCatalog.get(names[1]).thing_classes == ["chair", "bed", "sofa"]
@@ -136,8 +136,8 @@ def test_web_classes_sharing_a_prefix(tmp_path: Path):
     assert images["table_1.jpg"]["not_exhaustive_category_ids"] == [lamp + 1]
 
 
-def test_incomplete_run_is_refused(tmp_path: Path, sim_run: Path):
-    (sim_run / SHOTS_DIR / "elsewhere" / RECORD_JSON).unlink()
+def test_incomplete_run_is_refused(tmp_path: Path, placed_run: Path):
+    (placed_run / SHOTS_DIR / "elsewhere" / RECORD_JSON).unlink()
     with pytest.raises(ValueError, match="elsewhere"):
-        build(tmp_path, sim_run, "PROCTHOR_30C")
+        build(tmp_path, placed_run, "PROCTHOR_30C")
     assert not (tmp_path / "datasets").exists()

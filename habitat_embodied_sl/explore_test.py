@@ -11,7 +11,7 @@ dumps there too. The run's first call saves the config, its kept classes added a
 
 Usage:
   export BASE_DIR=$(pwd) PYTHONNOUSERSITE=1  # HABITAT_DATA already exported, see INSTALL.MD
-  CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python habitat_embodied_sl/collect_test.py <scene> habitat_embodied_sl/config/procthor_val40sc_collection.yaml
+  CUDA_VISIBLE_DEVICES=1 PYTHONPATH=. python habitat_embodied_sl/explore_test.py <scene> habitat_embodied_sl/config/procthor_val40sc_collection.yaml
 """
 import argparse
 import shutil
