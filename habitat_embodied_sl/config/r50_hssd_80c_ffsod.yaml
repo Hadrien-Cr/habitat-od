@@ -1,0 +1,5 @@
+# r50_procthor_30c_ffsod.yaml's Foundational FSOD fine-tune on an HSSD_80C K-shot draw (hssd_80c_placed), its split and
+# draw named on the command line, scored on hssd_80c_eval (raw/hssd_val43sc).
+_BASE_: "r50_procthor_30c_ffsod.yaml"
+DATASETS:
+  TEST: ("hssd_80c_eval_val", "hssd_80c_eval_test")
