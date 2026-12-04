@@ -88,7 +88,7 @@ class SceneMapper:
         floor_height = env.get_agent_state().position[1] - self.floor_offset
         save_frame(self.raw_dir, frame_id, frame, floor_height, instances)
         detections = processed_frame(predicted_objects(frame_id, frame, instances, self.camera, floor_height), self.config)
-        self.objects = add_processed(self.objects, detections, self.config)
+        self.objects, _ = add_processed(self.objects, detections, self.config)
         self.agent.update_detections(detections)
         self.ground_truth_views += encoded_views(frame_id, ground_truth_instances(obs, self.vocabulary, self.detector.classes))
 
