@@ -10,7 +10,7 @@ every valid ground-truth instance of it, the shot's object among them, in ground
 the shots' objects only or their whole frames. scene.json, written last, lists the scene's shots: each one's object id
 in that ground truth, its world box and, per view in selection order, its frame id, box, camera, proposal, the classes
 with any pixel in the frame and those the filters dropped an instance of, or the reason it failed. Once every scene of the config is recorded, the call
-that finds them all done draws the mosaics: <raw_root>/<run_name>/mosaics/<class>.png, every saved shot of a class, one
+that recorded the last of them draws the mosaics (a skipped scene's call draws nothing): <raw_root>/<run_name>/mosaics/<class>.png, every saved shot of a class, one
 tile per shot, its first view with its box drawn. One
 scene per call, on the GPU its caller's CUDA_VISIBLE_DEVICES names; a scene with its scene.json is skipped unless --overwrite. The run's first call saves the config,
 view_proposal's defaults filled in and its kept classes, which the ground truth's class ids index, added as classes, as <raw_root>/<run_name>/config.yaml, and a call with another config fails.
@@ -206,7 +206,7 @@ def save_mosaics(run_dir: Path) -> None:
     first view, _MOSAIC_COLUMNS shots a row, replacing the earlier ones."""
     records = [(path.parent, record) for path in sorted((run_dir / SHOTS_DIR).glob(f"*/{RECORD_JSON}")) for record in json.loads(path.read_text())["shots"] if record["status"] == "ok"]
     shutil.rmtree(run_dir / MOSAICS_DIR, ignore_errors=True)
-    (run_dir / MOSAICS_DIR).mkdir()
+    (run_dir / MOSAICS_DIR).mkdir(exist_ok=True)  # calls recording their pool's last scenes together may both draw
     for class_name in sorted({record["class"] for _, record in records}):
         tiles = [_view_tile(raw_dir, record, record["views"][0]) for raw_dir, record in records if record["class"] == class_name]
         rows_mosaic(chunked(tiles, _MOSAIC_COLUMNS)).save(run_dir / MOSAICS_DIR / f"{class_name}.png", compress_level=PNG_COMPRESS_LEVEL)
@@ -251,8 +251,8 @@ def main(args: argparse.Namespace) -> None:
     save_run_config(raw_dir.parent.parent, cfg)
     if is_recorded(raw_dir) and not args.overwrite:
         print(f"{args.scene} already recorded in {raw_dir}, skipped (--overwrite recollects it)")
-    else:
-        place_scene(args.scene, cfg, raw_dir)
+        return
+    place_scene(args.scene, cfg, raw_dir)
     if all(is_recorded(shot_dir(cfg, scene)) for scene in {scene for shots in cfg.shots.values() for scene, _ in shots}):
         save_mosaics(raw_dir.parent.parent)
 
