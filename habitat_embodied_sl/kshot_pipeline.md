@@ -43,6 +43,7 @@ All steps run from the repo root with `PYTHONPATH=.`, the simulator and model st
 
 | Step | Script | Simulator | Output |
 |---|---|---|---|
+| 0. Scene list | `habitat_embodied_sl/freeze_scenes.py <config>` | no | `config/scene_lists/<list>.txt`, the frozen train scenes the pool is selected in |
 | 1. Shot pool | `habitat_embodied_sl/select_shots.py <config>` | no | the collection config's `shots:` dict |
 | 2. Place (placed) | `habitat_embodied_sl/place_shots.py <scene> <config>` | yes, one call per scene | `raw/<run_name>/shots/<scene>/` |
 | 2'. Web shots | `habitat_embodied_sl/scrape_shots.py <config>` | no (Grounding DINO on the GPU), one call for every class | `raw/<run_name>/shots/<class>/` |
@@ -93,17 +94,26 @@ shots:
   (4 s for ProcTHOR's 12,000) and class each template by `common/env_utils/procthor_obj_semantics_condensed.csv`, the
   ProcTHOR-hab counterpart of HSSD-HAB's `hssd_obj_semantics_condensed.csv`, or as `_setup_hssd` does, so
   `select_shots.py` needs no simulator.
+- **Frozen scene list (implemented, 2026-12-04):** a pool only loads the scenes of its config's
+  `shot_selection.scene_list`, frozen by `freeze_scenes.py <config>`: the split's scenes picked greedily
+  (`common/env_utils/scene_cover.py`, a set multicover), each the one adding the most still-missing placed instances,
+  until every class has `cover_k` (20) of them, or all it has. PROCTHOR_100C's covers 113 of ProcTHOR's 10,000 train
+  houses (`scene_lists/procthor_train_100c_k20.txt`), HSSD_80C's 86 of HSSD-HAB's 125 train scenes
+  (`scene_lists/hssd_train_80c_k20.txt`, 14 classes with fewer than 20 instances in the whole split). The asset
+  libraries are small, so the cover loses distinct assets for only 9 ProcTHOR and 4 HSSD classes against the whole
+  split. `scene_requirements.py` (repo root) plots how many scenes each class set needs. Evaluation scenes are not
+  frozen this way.
 - **First occurrences (implemented):** the config's `shot_selection:` names the class set (`vocab_name`), the `split`
-  and `shots_per_class`. `select_shots.py <config>` goes through the split's scenes in order (ProcTHOR's by index,
+  and `shots_per_class`. `select_shots.py <config>` goes through the scene list's scenes in the split's order (ProcTHOR's by index,
   HSSD-HAB's as `scene_splits.yaml` lists them, so its scenes keep their own names) and takes each class's first
   first placement, in file order. It rewrites the config below its `shots:` line. With `shots_per_class` above 1, a class's shots are its first placements of distinct assets
   (templates), several possibly in one scene, so no two shots show the same model; a class with fewer distinct assets
   in the split is topped up with its first placement in each next scene it has no shot in yet. A shot whose view
-  fails leaves its class without one. `config/procthor_placed20shot.yaml` (1,880 shots, 306 scenes) and
-  `config/hssd_placed20shot.yaml` (1,442 shots, 109 scenes) take each PROCTHOR_100C or HSSD_80C class's first 20 distinct
+  fails leaves its class without one. `config/procthor_placed20shot.yaml` (1,868 shots, 111 scenes; 1,880 in 306
+  scenes before the frozen list) and `config/hssd_placed20shot.yaml` (1,432 shots, 86 scenes; 1,442 in 109) take each PROCTHOR_100C or HSSD_80C class's first 20 distinct
   assets, the pool every K ≤ 20 of every class set is built from (Build), labelled with PROCTHOR_100C's or HSSD_80C's
-  classes. Every HSSD_30C class has 20 distinct assets in the train split; 12 PROCTHOR_30C classes are topped up from
-  further scenes (`basket ball` and `toilet` have 2 distinct assets, `plunger` 3, `sink` 4, `candle` 6).
+  classes. Every HSSD_30C class but one has 20 distinct assets in its scene list; 12 PROCTHOR_30C classes are topped up from
+  further scenes of the list (`basket ball` and `toilet` have 2 distinct assets, `plunger` 3, `sink` 4, `candle` 6).
   A class's shots are listed distinct assets first, then its top-ups, so its first K shots prefer distinct assets.
 - **Margin for failed views:** a class's K-shot set is its first K successful shots in the config's order (Build), so
   for K ≤ 10 the 20-shot pool's later shots replace failed views; at K = 20 a failed view leaves its class short.

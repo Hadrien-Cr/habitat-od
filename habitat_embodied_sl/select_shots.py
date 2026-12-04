@@ -1,5 +1,6 @@
 """Fills a K-shot collection config's shots: (kshot_pipeline.md, Shot pool; e.g. config/procthor_placed20shot.yaml) with each
-shot_selection.vocab_name class's first occurrences: going through shot_selection.split's scenes in order (ProcTHOR-hab's by
+shot_selection.vocab_name class's first occurrences in the frozen scene list shot_selection.scene_list (relative to the
+config, written by freeze_scenes.py): going through its scenes in shot_selection.split's order (ProcTHOR-hab's by
 index, HSSD-HAB's as its scene_splits.yaml lists them) and each scene's placements in file order, a class's first
 shot_selection.shots_per_class placements of distinct assets (object templates), so its shots never repeat a model; a
 class with fewer distinct assets is topped up with its first placement in each next scene it has no shot in. A class's
@@ -13,6 +14,7 @@ Usage:
 import argparse
 import textwrap
 from pathlib import Path
+from typing import List
 
 import pandas as pd
 import yaml
@@ -32,17 +34,24 @@ def split_scenes(env_name: str, split: str, placements: pd.DataFrame) -> list[st
     return sorted((scene for scene in placements.scene.unique() if scene.startswith(prefix)), key=lambda scene: int(scene.removeprefix(prefix)))
 
 
-def first_occurrences(cfg: DictConfig) -> pd.DataFrame:
-    """(scene, handle, class_name) of each cfg.shot_selection.vocab_name class's first shots_per_class placements of
-    distinct assets, then its top-ups from scenes it has no shot in (_scene_top_up), each in scene order."""
-    selection = cfg.shot_selection
-    env_name = cfg.object_params.env_name
+def split_placements(cfg: DictConfig) -> pd.DataFrame:
+    """(scene, handle, class_name, rank) of every cfg.shot_selection.vocab_name class placement in its split's scenes,
+    rank the scene's in split_scenes' order."""
+    selection, env_name = cfg.shot_selection, cfg.object_params.env_name
     placements = hssd_placements(cfg.object_params.vocab_name) if env_name == "HSSD-HAB" else procthor_placements()
     scene_rank = {scene: rank for rank, scene in enumerate(split_scenes(env_name, selection.split, placements))}
     in_split = placements[placements.scene.isin(scene_rank) & placements.class_name.isin(VOCABULARIES[selection.vocab_name][0])]
-    ordered = in_split.assign(rank=in_split.scene.map(scene_rank), asset=in_split.handle.map(object_shortname_from_handle)).sort_values("rank", kind="stable")
-    distinct = ordered.drop_duplicates(["class_name", "asset"]).groupby("class_name").head(selection.shots_per_class)
-    return pd.concat([distinct, _scene_top_up(ordered, distinct, selection.shots_per_class)])
+    return in_split.assign(rank=in_split.scene.map(scene_rank))
+
+
+def first_occurrences(cfg: DictConfig, scenes: List[str]) -> pd.DataFrame:
+    """(scene, handle, class_name) of each cfg.shot_selection.vocab_name class's first shots_per_class placements of
+    distinct assets in scenes, then its top-ups from scenes it has no shot in (_scene_top_up), each in split order."""
+    in_scenes = split_placements(cfg).query("scene in @scenes")
+    ordered = in_scenes.assign(asset=in_scenes.handle.map(object_shortname_from_handle)).sort_values("rank", kind="stable")
+    shots_per_class = cfg.shot_selection.shots_per_class
+    distinct = ordered.drop_duplicates(["class_name", "asset"]).groupby("class_name").head(shots_per_class)
+    return pd.concat([distinct, _scene_top_up(ordered, distinct, shots_per_class)])
 
 
 def _scene_top_up(ordered: pd.DataFrame, picked: pd.DataFrame, shots_per_class: int) -> pd.DataFrame:
@@ -55,7 +64,7 @@ def _scene_top_up(ordered: pd.DataFrame, picked: pd.DataFrame, shots_per_class: 
 
 def main(config: Path) -> None:
     cfg = OmegaConf.load(config)
-    selected = first_occurrences(cfg)
+    selected = first_occurrences(cfg, (config.parent / cfg.shot_selection.scene_list).read_text().split())
     classes = [name for name in VOCABULARIES[cfg.shot_selection.vocab_name][0] if name in set(selected.class_name)]
     shots = {name: [[scene, handle] for scene, handle in selected[selected.class_name == name][["scene", "handle"]].itertuples(index=False)] for name in classes}
     text = config.read_text()
