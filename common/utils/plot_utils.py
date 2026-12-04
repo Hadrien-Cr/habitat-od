@@ -410,9 +410,10 @@ def plot_segmentation_pred(rgb: np.ndarray, pred_instances, classes: list[str], 
     return _overlaid_predictions(det_visualizer, pred_instances, class_colors)
 
 
-def plot_unlabeled_pred(rgb: np.ndarray, pred_instances) -> Image.Image:
-    """rgb with pred_instances' boxes and masks drawn, without any text, each in its own tab20 color."""
-    instance_colors = [plt.get_cmap("tab20")(index % 20)[:3] for index in range(len(pred_instances))]
+def plot_unlabeled_pred(rgb: np.ndarray, pred_instances, colors: Optional[list[tuple[float, float, float]]] = None) -> Image.Image:
+    """rgb with pred_instances' boxes and masks drawn, without any text, each in its colors entry (RGB in [0, 1]), by
+    default its own tab20 color."""
+    instance_colors = colors or [plt.get_cmap("tab20")(index % 20)[:3] for index in range(len(pred_instances))]
     return _overlaid_predictions(DetVisualizer(rgb, instance_mode=ColorMode.SEGMENTATION), pred_instances, instance_colors)
 
 

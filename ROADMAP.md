@@ -67,36 +67,42 @@ gives beyond K boxes (one box, full frame). The source model, every run's iterat
 run is scored on val at every evaluation (selecting the iteration), and at the last on test and its own drawn frames,
 every box labelled; static sets later, from `model_final.pth` (`score_source.py`).
 
-1. [ ] **Block 1:** PROCTHOR_30C, K = 10, N = 1, seed 0. Test AP before the proposal fix (`logs/tfa/`, source 39.6):
+1. [ ] **Block 1:** PROCTHOR_30C, K = 10, N = 1, seed 0, test AP (source 39.6):
 
-   | negatives | one box | full frame |
+   | negatives | one box, before → after the proposal fix | full frame, before the fix |
    |---|---|---|
-   | `bgneg` | 43.6 | 58.8 |
-   | `fed` | 48.8 | 59.1 |
+   | `bgneg` | 43.6 → running | 58.8 |
+   | `fed` | 48.8 → 51.1 | 59.1 |
 
-   - The one-box pair is rerun with the fix into `logs/tfa_3_12_fix/` (`outputs/tfa_3_12_fix/run_worker.sh`, started
-     2026-12-03). If it moves, rerun the full-frame pair too.
-   - PROCTHOR_100C (`r50_procthor_100c_ffsod.yaml`, 94 classes, 935 frames): postponed 2026-12-03, two runs stopped
-     part-way under the old recipe. Rerun all four under the fix (`outputs/ffsod_k10_100c/run_worker.sh`, its claims
-     cleared first).
-2. [ ] **Zero-shot references:** `r50_<set>_source` (`score_source.py`) and Grounding DINO
+   Runs after the fix are in `logs/tfa/`, those before it in `logs/old/tfa_pre_fix/`. Queued 2026-12-03
+   (`outputs/ffsod_queue/run_worker.sh`, one worker per GPU, GPU 0 at `MODEL.GPU_IDLE_RATIO 0.5`): the full-frame pair,
+   then block 2, then PROCTHOR_100C's four (`r50_procthor_100c_ffsod.yaml`, 94 classes, 935 frames).
+2. [ ] **Recollect the shots at `min_area_fraction` 2e-4:** `raw/procthor_20shot` and `raw/hssd_20shot` were recorded
+   at 5e-4 (their own `config.yaml`; smallest train box 22.9 px against 14.5 px in the eval splits), before
+   `179a166` set their configs to 2e-4. Their 14–23 px objects are dropped, so `bgneg` trains them as background
+   while the eval counts them. Recollect both (`collect_shots.py`, `retry_shots.py`), rebuild (`build_shots.py`) and
+   rerun block 1, the views changing with the looser filter.
+3. [ ] **Scale augmentation:** the shots are framed large. `r50_procthor_100c_ffsod_sim_k10n1_bgneg`'s
+   `box_areas.png` has 4% small boxes in train against 20% in val, and val APs 27.6 against APl 58.3.
+   `build_train_loader` only resizes to 800 and flips (`detection_utils.build_augmentation`). It ignores the config's
+   `INPUT.CUSTOM_AUG EfficientDetResizeCrop` (scale 0.1–2.0 at 640), which Detic and Foundational FSOD train with.
+   Train with Detic's `build_custom_augmentation`, its train size matched to the 800 test input. Compare block 1's
+   one-box `fed` run with and without it, on APs and on the small share of the augmented boxes.
+4. [ ] **Zero-shot references:** `r50_<set>_source` (`score_source.py`) and Grounding DINO
    (`evaluate_grounding_dino.py`) on the val and test splits of `procthor_30c_eval`, `procthor_100c_eval`,
-   `hssd_30c_eval` and `hssd_80c_eval`, where not yet scored.
-3. [ ] **Hard and easy classes:** rank each class set's classes with at least 10 val instances by
-   `r50_<set>_source`'s val AP50, the lower half `hard`, saved beside its split
-   (`datasets/<set>_eval/val/class_groups.json`); `eval_utils.score_predictions` then reports AP50 and TIDE's Miss and
-   Cls per group.
-4. [ ] **`sim_pseudo`:** Grounding DINO's presence fields on the sim shots against the exact ones, its false-negative
+   `hssd_30c_eval` and `hssd_80c_eval`, where not yet scored. Running since 2026-12-03 (`outputs/zero_shot_refs/run.sh`,
+   into `logs/r50_source/` and `logs/grounding-dino-base/`).
+5. [ ] **`sim_pseudo`:** Grounding DINO's presence fields on the sim shots against the exact ones, its false-negative
    rate, and `ffsod_sim_k10n1_fed` trained with them: the cost of detector-made negatives, which an agent without
    ground truth would have.
-5. [ ] **Block 2:** the better negatives at K ∈ {1, 5, 10} (N = 1) and at N = 4 (K = 10); then seeds 1 and 2. Schedule
+6. [ ] **Block 2:** the better negatives at K ∈ {1, 5, 10} (N = 1) and at N = 4 (K = 10); then seeds 1 and 2. Schedule
    scaled with K: 500 × K iterations, evaluated every 125 × K (`DATASETS.BASE_SCHEDULE 500 DATASETS.BASE_EVAL_PERIOD
    125`), about 130 epochs at any K. AP50 also plotted against labelled boxes, to tell more labels from full-frame
-   context.
-6. [ ] **T:** the embodied variants (`V1_pseudo`, `V3_cls_box_drop_add`) trained with `ffsod`, `bgneg` and `fed` (the
+   context. Queued 2026-12-03 with `fed`, one box and full frame, K = 10 N = 1 taken from block 1.
+7. [ ] **T:** the embodied variants (`V1_pseudo`, `V3_cls_box_drop_add`) trained with `ffsod`, `bgneg` and `fed` (the
    house's map gives each frame's absent classes), against their `embodied_sl` runs and the full fine-tunes, and
    their forgetting on S.
-7. [ ] **Near-synonym classes:** an `AP_grouped` evaluation task (desk/floor lamp, chair/arm chair, HSSD's lamps and
+8. [ ] **Near-synonym classes:** an `AP_grouped` evaluation task (desk/floor lamp, chair/arm chair, HSSD's lamps and
    storage furniture scored as groups); new class sets (e.g. `PROCTHOR_27C`) only if block 1's confusions inside
    these groups dominate.
 

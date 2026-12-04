@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Annotation graph viewer</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root { --bg: #f7f7f5; --panel: #fff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e3de; --accent: #2f6fdf;
+          --fp: #d64545; --cls: #e3922b; --ok: #3a9a5b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.4 system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  header { display: flex; gap: 16px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 15px; margin: 0; }
+  header input { width: 420px; font: inherit; padding: 3px 6px; }
+  #summary { color: var(--muted); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 460px; height: calc(100vh - 45px); }
+  #map { min-height: 0; }
+  aside { overflow-y: auto; border-left: 1px solid var(--line); background: var(--panel); padding: 10px 12px; }
+  section { border-bottom: 1px solid var(--line); padding: 8px 0 10px; }
+  h2 { font-size: 13px; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .row { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+  .row label { flex: 0 0 150px; }
+  .row input[type=range] { flex: 1; }
+  .row .value { flex: 0 0 34px; text-align: right; font-variant-numeric: tabular-nums; }
+  button { font: inherit; padding: 2px 8px; border: 1px solid var(--line); background: #fafaf8; border-radius: 4px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  select { font: inherit; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+  .stat { background: var(--bg); border-radius: 6px; padding: 5px 7px; }
+  .stat b { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 11px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  td, th { padding: 2px 5px; text-align: left; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; }
+  tr.clickable { cursor: pointer; }
+  tr.clickable:hover { background: #eef3fd; }
+  tr.current { background: #dfe9fc; }
+  .badge { display: inline-block; padding: 0 6px; border-radius: 9px; color: #fff; font-size: 11px; }
+  .false_positive { background: var(--fp); } .wrong_class { background: var(--cls); } .correct { background: var(--ok); }
+  .bar { height: 8px; background: var(--accent); border-radius: 2px; }
+  .thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .thumbs figure { margin: 0; }
+  .thumbs img { width: 100%; display: block; border-radius: 3px; border: 2px solid transparent; }
+  .thumbs img.missed { border-color: var(--fp); }
+  .thumbs figcaption { font-size: 10px; color: var(--muted); }
+  .timeline { display: flex; flex-wrap: wrap; gap: 1px; margin: 6px 0; }
+  .timeline i { width: 7px; height: 14px; display: block; }
+  .timeline i.missed { opacity: .35; }
+  #gain { height: 250px; }
+  .note { color: var(--muted); font-size: 11px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Annotation graph</h1>
+  <input id="graphUrl" title="graph.json, relative to this page">
+  <button id="load">Load</button>
+  <a id="timelineLink" href="#">temporal graph →</a>
+  <span id="summary"></span>
+</header>
+<main>
+  <div id="map"></div>
+  <aside>
+    <section>
+      <h2>Selection strategy</h2>
+      <div class="row">
+        <button data-preset="spam">SPAM: max entropy</button>
+        <button data-preset="miss_changes">Misses + class changes</button>
+        <button data-preset="class">Class uncertainty</button>
+        <button data-preset="random">Random</button>
+      </div>
+      <div class="row"><label>Score <i>u</i><sub>k</sub></label>
+        <select id="combine"><option value="sum">weighted sum Σₛ wₛ uˢₖ</option><option value="max">weighted max maxₛ wₛ uˢₖ</option></select></div>
+      <div id="weights"></div>
+      <div class="row"><label>Oracle budget <i>ρ</i></label><input type="range" id="budget" min="0" value="0"><span class="value" id="budgetValue"></span></div>
+      <div class="stats" id="stats"></div>
+    </section>
+    <section>
+      <h2>Gain <i>G</i>(<i>A</i>): errors fixed vs objects labelled</h2>
+      <div class="row"><label>Count</label>
+        <select id="gainUnit"><option value="objects">objects fixed G(A)</option><option value="views">views relabelled G_V(A)</option></select></div>
+      <div id="gain"></div>
+      <table id="auc"></table>
+      <p class="note">Each labelled object <i>ω</i><sub>k</sub> ∈ <i>A</i> fixes its error <i>e</i><sub>k</sub> ≠ ok (FP dropped, cls corrected) in every
+        view <i>t</i> ∈ <i>V</i><sub>k</sub>. AUC is the gain curve's area over the oracle's.</p>
+    </section>
+    <section>
+      <h2>Map</h2>
+      <div class="row"><label>Colour by</label><select id="colorBy"></select></div>
+      <div class="row"><label>Scene context</label>
+        <select id="context"><option value="cloud">agent's RGB point cloud</option><option value="mesh">ground-truth mesh</option><option value="none">none</option></select></div>
+      <div class="row"><label>Context opacity</label><input type="range" id="contextOpacity" min="0.05" max="1" step="0.05" value="0.35"></div>
+      <div class="row"><label><input type="checkbox" id="dim" checked> grey unselected objects</label></div>
+      <div class="row"><label><input type="checkbox" id="showEdges"> edges</label>
+        <label><input type="checkbox" id="showMissed" checked> missed ground truth</label></div>
+    </section>
+    <section id="detail"><h2>Object</h2><p class="note">Click an object in the map or in the ranking.</p></section>
+    <section>
+      <h2>Ranking</h2>
+      <table id="ranking"></table>
+    </section>
+  </aside>
+</main>
+<script>
+const SIGNALS = {  // name: [superscript of u, plain-text symbol, definition]
+  miss_fraction: ["miss", "uᵐⁱˢˢ", "1 − rₖ: share of the frames showing it where it was not detected"],
+  foreground_entropy: ["fg", "uᶠᵍ", "H_b(pₖ), pₖ = rₖ oₖ: entropy of p(object)"],
+  class_entropy: ["H", "uᴴ", "H(q̄ₖ) / log C: entropy of its mean view class probabilities"],
+  margin: ["m", "uᵐ", "1 − (q̄₍₁₎ − q̄₍₂₎): its top-1 against top-2 class probability"],
+  view_disagreement: ["dis", "uᵈⁱˢ", "share of its views whose top class is not ĉₖ"],
+  class_switches: ["sw", "uˢʷ", "share of consecutive views whose top class changes"],
+  mutual_information: ["MI", "uᴹᴵ", "[H(q̄ₖ) − mean view entropy] / log C: BALD over views"],
+  edge_uncertainty: ["E", "uᴱ", "max over its edges of H_b(σ((cos(fₖ, fⱼ) − 0.9) / 0.05)): p(same object)"],
+};
+const subscript = (number) => [...String(number)].map((digit) => "₀₁₂₃₄₅₆₇₈₉"[digit]).join("");
+const signalSymbol = (name) => `<i>u</i><sup>${SIGNALS[name][0]}</sup><sub>k</sub>`;
+const PRESETS = {
+  spam: { combine: "max", weights: { foreground_entropy: 1, class_entropy: 1, edge_uncertainty: 1 } },
+  miss_changes: { combine: "sum", weights: { miss_fraction: 1, view_disagreement: 1, class_switches: 1 } },
+  class: { combine: "sum", weights: { class_entropy: 1, margin: 1, mutual_information: 1 } },
+  random: { combine: "sum", weights: {} },
+};
+const ERROR_COLORS = { false_positive: "#d64545", wrong_class: "#e3922b", correct: "#3a9a5b" };
+const PALETTE = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac",
+  "#1f77b4", "#2ca02c", "#9467bd", "#8c564b", "#17becf", "#bcbd22", "#7f7f7f", "#d62728", "#ff7f0e", "#aec7e8"];
+
+const state = { graph: null, base: "", scores: [], order: [], current: null, randomKeys: [], context: null };
+const $ = (id) => document.getElementById(id);
+const classColor = (name) => PALETTE[state.graph.classes.indexOf(name) % PALETTE.length];
+const isError = (node) => node.oracle.error !== "correct";
+
+function hashRandom(seed) {
+  let x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+function weights() {
+  return Object.fromEntries(Object.keys(SIGNALS).map((name) => [name, +$(`w_${name}`).value]));
+}
+
+function nodeScore(node, w, combine) {
+  const terms = Object.entries(w).filter(([, weight]) => weight > 0).map(([name, weight]) => weight * node.signals[name]);
+  if (!terms.length) return state.randomKeys[node.index];
+  return combine === "max" ? Math.max(...terms) : terms.reduce((a, b) => a + b, 0);
+}
+
+function rankedBy(scoreOf) {
+  return state.graph.nodes.map((node, index) => [scoreOf(node), index]).sort((a, b) => b[0] - a[0]).map(([, index]) => index);
+}
+
+function gainOf(node, unit) {
+  if (!isError(node)) return 0;
+  return unit === "views" ? node.views.length : 1;
+}
+
+function gainCurve(order, unit) {
+  const curve = [0];
+  for (const index of order) curve.push(curve[curve.length - 1] + gainOf(state.graph.nodes[index], unit));
+  return curve;
+}
+
+function area(curve) {
+  return curve.reduce((a, b) => a + b, 0);
+}
+
+function buildWeights() {
+  $("weights").innerHTML = Object.entries(SIGNALS).map(([name, [, , definition]]) =>
+    `<div class="row" title="${definition}"><label>${signalSymbol(name)} <span class="note">${name.replace(/_/g, " ")}</span></label>
+     <input type="range" id="w_${name}" min="0" max="1" step="0.1" value="0"><span class="value" id="v_${name}">0</span></div>`).join("");
+  for (const name of Object.keys(SIGNALS)) {
+    $(`w_${name}`).addEventListener("input", () => { $(`v_${name}`).textContent = $(`w_${name}`).value; update(); });
+  }
+}
+
+function applyPreset(name) {
+  const preset = PRESETS[name];
+  $("combine").value = preset.combine;
+  for (const signal of Object.keys(SIGNALS)) {
+    $(`w_${signal}`).value = preset.weights[signal] || 0;
+    $(`v_${signal}`).textContent = $(`w_${signal}`).value;
+  }
+  update();
+}
+
+function selected() {
+  return new Set(state.order.slice(0, +$("budget").value));
+}
+
+function renderStats(chosen) {
+  const nodes = state.graph.nodes;
+  const count = (kind, pool) => pool.filter((node) => node.oracle.error === kind).length;
+  const picked = [...chosen].map((index) => nodes[index]);
+  const views = picked.filter(isError).reduce((a, node) => a + node.views.length, 0);
+  const allViews = nodes.filter(isError).reduce((a, node) => a + node.views.length, 0);
+  const missed = state.graph.ground_truth.filter((gt) => !gt.matched).length;
+  $("budgetValue").textContent = `${(100 * chosen.size / nodes.length).toFixed(0)}%`;
+  $("stats").innerHTML = [
+    [`${chosen.size} / ${nodes.length}`, "objects labelled |A<sub>ρ</sub>| / |𝒦|"],
+    [`${count("false_positive", picked)} / ${count("false_positive", nodes)}`, "false positives fixed (<i>e</i><sub>k</sub> = FP)"],
+    [`${count("wrong_class", picked)} / ${count("wrong_class", nodes)}`, "wrong classes fixed (<i>e</i><sub>k</sub> = cls)"],
+    [`${views} / ${allViews}`, "views relabelled Σ |<i>V</i><sub>k</sub>|"],
+    [picked.length ? `${(100 * picked.filter(isError).length / picked.length).toFixed(0)}%` : "–", "of labels fix an error, <i>e</i><sub>k</sub> ≠ ok"],
+    [`${missed}`, "ground truths never mapped"],
+  ].map(([value, label]) => `<div class="stat"><b>${value}</b><span>${label}</span></div>`).join("");
+}
+
+function renderGain() {
+  const unit = $("gainUnit").value;
+  const nodes = state.graph.nodes;
+  const total = nodes.reduce((a, node) => a + gainOf(node, unit), 0);
+  const oracle = gainCurve(rankedBy((node) => gainOf(node, unit)), unit);
+  const random = oracle.map((_, k) => total * k / nodes.length);
+  const singles = Object.keys(SIGNALS).map((name) => [SIGNALS[name][1], gainCurve(rankedBy((node) => node.signals[name]), unit)]);
+  const strategy = gainCurve(state.order, unit);
+  const x = oracle.map((_, k) => k);
+  const line = (name, y, style) => ({ x, y, name, mode: "lines", line: style });
+  const traces = [
+    line("oracle", oracle, { color: "#999", dash: "dot" }),
+    line("random", random, { color: "#999", dash: "dash" }),
+    ...singles.map(([name, y]) => ({ ...line(name, y, { width: 1 }), visible: "legendonly" })),
+    line("strategy uₖ", strategy, { color: "#2f6fdf", width: 3 }),
+  ];
+  const budget = +$("budget").value;
+  Plotly.react("gain", traces, {
+    margin: { l: 40, r: 8, t: 8, b: 30 }, legend: { font: { size: 10 } }, xaxis: { title: "objects labelled |A|" },
+    shapes: [{ type: "line", x0: budget, x1: budget, y0: 0, y1: total, line: { color: "#2f6fdf", width: 1 } }],
+  }, { displayModeBar: false, responsive: true });
+  const oracleArea = area(oracle);
+  const rows = [["strategy uₖ", strategy], ["random", random], ...singles].map(([name, y]) => [name, area(y) / oracleArea])
+    .sort((a, b) => b[1] - a[1]);
+  $("auc").innerHTML = "<tr><th>ranking by</th><th>AUC / oracle</th></tr>" +
+    rows.map(([name, value]) => `<tr><td>${name}</td><td>${value.toFixed(3)}</td></tr>`).join("");
+}
+
+function boxLines(box) {
+  const [[x0, y0, z0], [x1, y1, z1]] = box;
+  const corners = [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]];
+  const edges = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
+  return edges.flatMap(([a, b]) => [corners[a], corners[b], null]);
+}
+
+function wireTrace(boxes, name, color, width) {
+  const points = boxes.flatMap(boxLines);
+  return { type: "scatter3d", mode: "lines", name, hoverinfo: "skip", line: { color, width },
+    x: points.map((p) => p && p[0]), y: points.map((p) => p && p[2]), z: points.map((p) => p && p[1]) };
+}
+
+function nodeColor(node, colorBy) {
+  if (colorBy === "class") return classColor(node.class);
+  if (colorBy === "error") return ERROR_COLORS[node.oracle.error];
+  return colorBy === "score" ? state.scores[node.index] : node.signals[colorBy];
+}
+
+function pointsTrace(nodes, name, color, marker) {
+  const x = [], y = [], z = [], colors = [], ids = [], text = [];
+  for (const node of nodes) {
+    const value = color(node);
+    for (const p of node.points) {
+      x.push(p[0]); y.push(p[2]); z.push(p[1]); colors.push(value); ids.push(node.index);
+      text.push(`ω${subscript(node.id)}: ĉ = ${node.class}, e = ${node.oracle.error}${node.oracle.gt_class ? ", c* = " + node.oracle.gt_class : ""}`);
+    }
+  }
+  return { type: "scatter3d", mode: "markers", name, x, y, z, customdata: ids, text, hoverinfo: "text", marker: { size: 3, ...marker, color: colors } };
+}
+
+function renderMap(chosen) {
+  const nodes = state.graph.nodes, colorBy = $("colorBy").value;
+  const dimmed = $("dim").checked ? nodes.filter((node) => !chosen.has(node.index)) : [];
+  const active = $("dim").checked ? nodes.filter((node) => chosen.has(node.index)) : nodes;
+  const scale = ["class", "error"].includes(colorBy) ? {} : { colorscale: "Viridis", showscale: true, colorbar: { thickness: 10, len: 0.5 } };
+  const traces = [
+    ...contextTraces(),
+    ...objectLayerTraces(),
+    pointsTrace(dimmed, "unselected", () => "#d0d0cc", {}),
+    pointsTrace(active, $("dim").checked ? "selected for labelling" : "objects", (node) => nodeColor(node, colorBy), scale),
+  ];
+  if ($("showMissed").checked) {
+    traces.push(wireTrace(state.graph.ground_truth.filter((gt) => !gt.matched).map((gt) => gt.box), "missed ground truth", "#d64545", 3));
+  }
+  if ($("showEdges").checked) traces.push(edgeTrace());
+  if (state.current !== null) traces.push(wireTrace([nodes[state.current].box], "selected object", "#000", 6));
+  Plotly.react("map", traces, {
+    margin: { l: 0, r: 0, t: 0, b: 0 }, uirevision: "keep", showlegend: true, legend: { x: 0, y: 1 },
+    scene: { aspectmode: "data", xaxis: { visible: false }, yaxis: { visible: false }, zaxis: { visible: false } },
+  }, { responsive: true });
+}
+
+async function loadContext() {
+  const response = await fetch(`${state.base}scene_context.json`);
+  state.context = response.ok ? await response.json() : { cloud: null, mesh: null, beliefs: null, ground_truth: null };
+  update();
+}
+
+function objectsCloudTrace(objects, name, label, opacity) {
+  const points = objects.flatMap((object) => object.points);
+  return [{ type: "scatter3d", mode: "markers", name, uid: name, visible: "legendonly", hoverinfo: "text",
+    x: points.map((p) => p[0]), y: points.map((p) => p[2]), z: points.map((p) => p[1]),
+    text: objects.flatMap((object) => object.points.map(() => label(object))),
+    marker: { size: 2, opacity, color: objects.flatMap((object) => object.points.map(() => `rgb(${object.color.join(",")})`)) } }];
+}
+
+function objectLayerTraces() {
+  if (!state.context) return [];
+  const opacity = +$("contextOpacity").value;
+  return [
+    ...(state.context.beliefs ? objectsCloudTrace(state.context.beliefs, "belief objects 𝓑_T", (object) => `b${subscript(object.id)}`, opacity) : []),
+    ...(state.context.ground_truth ? objectsCloudTrace(state.context.ground_truth, "ground-truth objects", (object) => `${object.class} (ground truth ${object.id})`, opacity) : []),
+  ];
+}
+
+function contextTraces() {
+  const kind = $("context").value, opacity = +$("contextOpacity").value;
+  if (kind === "none" || !state.context || !state.context[kind]) return [];
+  if (kind === "cloud") {
+    const { points, colors } = state.context.cloud;
+    return [{ type: "scatter3d", mode: "markers", name: "RGB point cloud", hoverinfo: "skip",
+      x: points.map((p) => p[0]), y: points.map((p) => p[2]), z: points.map((p) => p[1]),
+      marker: { size: 1.5, opacity, color: colors.map(([r, g, b]) => `rgb(${r},${g},${b})`) } }];
+  }
+  const { vertices, faces, colors } = state.context.mesh;
+  return [{ type: "mesh3d", name: "ground-truth mesh", hoverinfo: "skip", showlegend: true, opacity, flatshading: true,
+    x: vertices.map((v) => v[0]), y: vertices.map((v) => v[2]), z: vertices.map((v) => v[1]),
+    i: faces.map((f) => f[0]), j: faces.map((f) => f[1]), k: faces.map((f) => f[2]),
+    vertexcolor: colors.map(([r, g, b]) => `rgb(${r},${g},${b})`) }];
+}
+
+function edgeTrace() {
+  const centre = (node) => node.box[0].map((low, axis) => (low + node.box[1][axis]) / 2);
+  const byId = Object.fromEntries(state.graph.nodes.map((node) => [node.id, node]));
+  const points = state.graph.edges.flatMap((edge) => [centre(byId[edge.source]), centre(byId[edge.target]), null]);
+  const colors = state.graph.edges.flatMap((edge) => [edge.uncertainty, edge.uncertainty, edge.uncertainty]);
+  return { type: "scatter3d", mode: "lines", name: "edges (colour: uncertainty)", hoverinfo: "skip",
+    x: points.map((p) => p && p[0]), y: points.map((p) => p && p[2]), z: points.map((p) => p && p[1]),
+    line: { color: colors, colorscale: "Reds", cmin: 0, cmax: 1, width: 4 } };
+}
+
+function renderRanking() {
+  const nodes = state.graph.nodes, budget = +$("budget").value;
+  $("ranking").innerHTML = "<tr><th>rank</th><th><i>k</i></th><th><i>ĉ</i><sub>k</sub></th><th><i>u</i><sub>k</sub></th><th><i>e</i><sub>k</sub></th></tr>" +
+    state.order.map((index, rank) => {
+      const node = nodes[index];
+      return `<tr class="clickable${index === state.current ? " current" : ""}" data-index="${index}"
+        style="${rank === budget ? "border-top: 2px solid #2f6fdf" : ""}"><td>${rank + 1}</td><td>${node.id}</td><td>${node.class}</td>
+        <td>${state.scores[index].toFixed(3)}</td><td><span class="badge ${node.oracle.error}">${node.oracle.error}</span></td></tr>`;
+    }).join("");
+}
+
+function renderDetail() {
+  if (state.current === null) return;
+  const node = state.graph.nodes[state.current];
+  const signalRows = Object.keys(SIGNALS).map((name) =>
+    `<tr title="${SIGNALS[name][2]}"><td>${signalSymbol(name)}</td><td style="width: 45%"><div class="bar" style="width: ${100 * node.signals[name]}%"></div></td>
+     <td>${node.signals[name].toFixed(3)}</td></tr>`).join("");
+  const classRows = node.top_classes.map(([name, score]) =>
+    `<tr><td>${name}</td><td style="width: 45%"><div class="bar" style="width: ${100 * score / node.top_classes[0][1]}%"></div></td>
+     <td>${score.toFixed(3)}</td></tr>`).join("");
+  const timeline = node.views.map((view) =>
+    `<i class="${view.detected ? "" : "missed"}" style="background: ${classColor(view.class)}"
+        title="t = ${view.frame}: ${view.class} ${view.prob}${view.detected ? "" : " (not detected)"}"></i>`).join("");
+  const thumbs = node.views.filter((view) => view.thumbnail).map((view) =>
+    `<figure><img src="${state.base}${view.thumbnail}" class="${view.detected ? "" : "missed"}">
+     <figcaption><i>t</i> = ${view.frame} · ${view.class} ${view.prob}${view.detected ? "" : " · missed"}</figcaption></figure>`).join("");
+  const oracle = node.oracle;
+  $("detail").innerHTML = `<h2>Object <i>ω</i><sub>${node.id}</sub></h2>
+    <p><i>ĉ</i><sub>k</sub> = <b>${node.class}</b> (<i>y</i><sub>k,ĉ</sub> = ${node.score}) <i>e</i><sub>k</sub> = <span class="badge ${oracle.error}">${oracle.error}</span>
+      ${oracle.gt_class ? `ground truth <i>c</i>*<sub>g(k)</sub> = <b>${oracle.gt_class}</b>` : ""}</p>
+    <p class="note">|<i>X</i><sub>k</sub>| = ${node.num_points} · |<i>S</i><sub>k</sub>| = ${node.num_detections} · |<i>F</i><sub>k</sub> ∩ <i>V</i><sub>k</sub>| = ${node.num_detected}
+      of |<i>V</i><sub>k</sub>| = ${node.num_visible} · <i>o</i><sub>k</sub> = ${node.objectness} · ${node.views.length} views ·
+      rank ${state.order.indexOf(state.current) + 1} by <i>u</i><sub>k</sub> = ${state.scores[state.current].toFixed(3)}</p>
+    <table>${signalRows}</table>
+    <h2 style="margin-top: 8px">Top classes <i>y</i><sub>k,c</sub></h2><table>${classRows}</table>
+    <h2 style="margin-top: 8px">Views <i>t</i> ∈ <i>V</i><sub>k</sub>: top class of <i>q̃</i><sub>k,t</sub></h2>
+    <div class="timeline">${timeline}</div>
+    <p class="note">One bar per view, coloured by its own top class; faded where the object was not detected.</p>
+    <div class="thumbs">${thumbs}</div>`;
+}
+
+function update() {
+  const w = weights(), combine = $("combine").value;
+  state.scores = state.graph.nodes.map((node) => nodeScore(node, w, combine));
+  state.order = rankedBy((node) => state.scores[node.index]);
+  const chosen = selected();
+  renderStats(chosen);
+  renderGain();
+  renderMap(chosen);
+  renderRanking();
+  renderDetail();
+}
+
+function focus(index) {
+  state.current = index;
+  update();
+  $("detail").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function load(url) {
+  const response = await fetch(url);
+  if (!response.ok) { $("summary").textContent = `could not load ${url} (${response.status})`; return; }
+  state.graph = await response.json();
+  state.base = url.slice(0, url.lastIndexOf("/") + 1);
+  state.current = null;
+  state.graph.nodes.forEach((node, index) => { node.index = index; });
+  state.randomKeys = state.graph.nodes.map((node) => hashRandom(node.id));
+  const errors = (kind) => state.graph.nodes.filter((node) => node.oracle.error === kind).length;
+  $("summary").textContent = `${state.graph.scene} · T = ${state.graph.num_frames} frames · |𝒦| = ${state.graph.nodes.length} objects ` +
+    `(${errors("false_positive")} false positives, ${errors("wrong_class")} wrong classes) · ${state.graph.edges.length} edges · ` +
+    `${state.graph.ground_truth.filter((gt) => !gt.matched).length} of ${state.graph.ground_truth.length} ground truths missed`;
+  $("budget").max = state.graph.nodes.length;
+  $("budget").value = Math.round(0.1 * state.graph.nodes.length);
+  history.replaceState(null, "", `?graph=${encodeURIComponent(url)}`);
+  $("timelineLink").href = `timeline.html?timeline=${encodeURIComponent(state.base + "timeline.json")}`;
+  state.context = null;
+  loadContext();
+  applyPreset("spam");
+}
+
+function init() {
+  buildWeights();
+  $("colorBy").innerHTML = [["score", "score uₖ"], ["error", "oracle error eₖ"], ["class", "class ĉₖ"], ...Object.entries(SIGNALS).map(([name, [, plain]]) => [name, plain])]
+    .map(([name, label]) => `<option value="${name}">${label}</option>`).join("");
+  document.querySelectorAll("[data-preset]").forEach((button) => button.addEventListener("click", () => applyPreset(button.dataset.preset)));
+  ["combine", "budget", "gainUnit", "colorBy", "context", "contextOpacity", "dim", "showEdges", "showMissed"].forEach((id) => $(id).addEventListener("input", update));
+  $("ranking").addEventListener("click", (event) => {
+    const row = event.target.closest("tr[data-index]");
+    if (row) focus(+row.dataset.index);
+  });
+  $("load").addEventListener("click", () => load($("graphUrl").value));
+  const params = new URLSearchParams(location.search);
+  const url = params.get("graph") || "outputs/graphs/ProcTHOR-Train-2/graph.json";
+  $("graphUrl").value = url;
+  load(url).then(() => {
+    $("map").on("plotly_click", (event) => focus(event.points[0].customdata));
+    const index = state.graph.nodes.findIndex((node) => node.id === +params.get("node"));
+    if (params.has("node") && index >= 0) focus(index);
+  });
+}
+
+init();
+</script>
+</body>
+</html>

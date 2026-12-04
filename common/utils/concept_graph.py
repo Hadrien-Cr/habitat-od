@@ -1,3 +1,4 @@
+import math
 from dataclasses import dataclass, replace
 from typing import Dict, Iterator, List, Optional, Tuple
 
@@ -16,7 +17,6 @@ from common.utils.projection_utils import (
 from common.utils.similarity_utils import (
     bounds_intersection_matrix, overlap_ratio_matrix, view_iou_matrix, visual_similarity_matrix, within_radius,
 )
-from common.vision.detector import Detector, ObjectViews
 
 
 UNCLASSIFIED = -1
@@ -63,7 +63,8 @@ class ResolveConfig:
 @dataclass(eq=False)
 class ConceptGraphObject:
     """One mapped object: world points with the number of detections each was in, normalized Detic region embedding
-    (CLIP text space), detection-weighted objectness, ids of the frames it was detected in and detection count."""
+    (CLIP text space), detection-weighted objectness, ids of the frames it was detected in and detection count; as one
+    frame's detection, also its mask's share of the frame's pixels (0 once fused)."""
 
     points: np.ndarray
     point_num_dets: np.ndarray
@@ -71,6 +72,7 @@ class ConceptGraphObject:
     objectness: float
     detected_frames: frozenset
     object_num_dets: int = 1
+    mask_area: float = 0.0
 
     def merged_with(self, other: "ConceptGraphObject", voxel_size: float) -> "ConceptGraphObject":
         """concept-graphs' merge_obj2_into_obj1: fused points, detection-weighted region embedding and objectness."""
@@ -106,8 +108,8 @@ def project_detections_to_objects(
     masks, _ = instance_masks_and_classes(instances)
     points = detection_points(frame, masks, camera, floor_height)
     objects = [
-        ConceptGraphObject(lifted, np.ones(len(lifted), dtype=int), region_feature, float(score), frozenset({frame_id}))
-        for lifted, region_feature, score in zip(points, instances.region_features, instances.scores)
+        ConceptGraphObject(lifted, np.ones(len(lifted), dtype=int), region_feature, float(score), frozenset({frame_id}), mask_area=float(mask.float().mean()))
+        for lifted, region_feature, score, mask in zip(points, instances.region_features, instances.scores, masks)
     ]
     all_pixels = np.ones(np.squeeze(frame.depth).shape, dtype=bool)
     return FrameDetections(objects, object_points(frame.depth, frame.pose, all_pixels, camera))
@@ -223,36 +225,74 @@ def match_similarities(
     return torch.where(spatial_sim >= config.match_iou_thresh, spatial_sim + visual_sim, torch.zeros_like(spatial_sim))
 
 
-def add_processed(objects: List[ConceptGraphObject], frame: ProcessedFrame, config: ConceptGraphConfig) -> List[ConceptGraphObject]:
-    """objects with frame's detections fused in: each matched to its most similar object, merged there or added as a new
-    object, then overlapping objects merged."""
+def add_processed(
+    objects: List[ConceptGraphObject], frame: ProcessedFrame, config: ConceptGraphConfig,
+) -> Tuple[List[ConceptGraphObject], Dict[int, int]]:
+    """(objects with frame's detections fused in (_match_into_objects), then overlapping objects merged, two objects that
+    each took a detection of this frame excepted; {a dropped detection's index in frame.detections: the index of the
+    detection whose claim it lost to})."""
     if not frame.detections:
-        return objects
+        return objects, {}
     objects = list(objects)
-    if objects:
-        _match_into_objects(objects, frame.detections, frame.view_tree, config)
-    else:
-        objects.extend(frame.detections)
-    return _merge_overlapping(objects, config)
+    claimed, dropped = _match_into_objects(objects, frame.detections, frame.view_tree, config)
+    return _merge_overlapping(objects, claimed, config), dropped
 
 
 def _match_into_objects(
     objects: List[ConceptGraphObject], detections: List[ConceptGraphObject], frame_view_tree: KDTree, config: ConceptGraphConfig,
-) -> None:
-    """Merges each detection into its most similar object, or adds it as a new one."""
-    similarities = match_similarities(detections, objects, frame_view_tree, config)
-    for detection, detection_similarities in zip(detections, similarities):
-        best_object = int(detection_similarities.argmax())
-        if detection_similarities[best_object] == 0:
-            _add_object(objects, detection, config)
+) -> Tuple[set, Dict[int, int]]:
+    """Fuses each detection, in descending objectness × √(mask area), into its most similar object or adds it as a new one; an
+    object takes at most one detection per frame, the first to claim it, so a later one matching it, or lying inside it
+    as the end-of-step merge measures (_merge_similarities), is dropped (a part of it, or a smaller object on it,
+    detected in the same frame). (The indices of the objects that took a detection, {dropped detection: the detection
+    that claimed the object it lost})."""
+    num_objects = len(objects)
+    similarities = match_similarities(detections, objects + detections, frame_view_tree, config)
+    claims: Dict[int, Optional[int]] = {}
+    dropped: Dict[int, int] = {}
+    for index in sorted(range(len(detections)), key=lambda index: -detections[index].objectness * math.sqrt(detections[index].mask_area)):
+        claimers = {object_id: claimer for claimer, object_id in claims.items() if object_id is not None}
+        target = _match_target(similarities[index], num_objects, claims)
+        if target is None:
+            target = _claimed_container(detections[index], objects, list(claimers), config)
+        if target in claimers:
+            dropped[index] = claimers[target]
+        elif target is None:
+            claims[index] = _add_object(objects, detections[index], config)
         else:
-            _merge_into(objects, best_object, detection, config)
+            _merge_into(objects, target, detections[index], config)
+            claims[index] = target
+    return set(claims.values()) - {None}, dropped
 
 
-def _add_object(objects: List[ConceptGraphObject], detection: ConceptGraphObject, config: ConceptGraphConfig) -> None:
+def _claimed_container(detection: ConceptGraphObject, objects: List[ConceptGraphObject], claimed: List[int], config: ConceptGraphConfig) -> Optional[int]:
+    """The claimed object (objects' index) the end-of-step merge would merge detection into most, None if none."""
+    if not claimed:
+        return None
+    merge_sim = _merge_similarities([detection], [objects[object_id] for object_id in claimed], config)[0]
+    best = int(merge_sim.argmax())
+    return claimed[best] if merge_sim[best] > config.merge_object_thresh else None
+
+
+def _match_target(similarities: torch.Tensor, num_objects: int, claims: Dict[int, Optional[int]]) -> Optional[int]:
+    """The object a detection matches best (similarities: to the objects, then to the frame's detections), among the
+    objects and those the frame's earlier detections claimed; None if it matches none."""
+    allowed = list(range(num_objects)) + [num_objects + index for index, target in claims.items() if target is not None]
+    candidates = torch.zeros_like(similarities)
+    candidates[allowed] = similarities[allowed]
+    best = int(candidates.argmax())
+    if candidates[best] == 0:
+        return None
+    return best if best < num_objects else claims[best - num_objects]
+
+
+def _add_object(objects: List[ConceptGraphObject], detection: ConceptGraphObject, config: ConceptGraphConfig) -> Optional[int]:
+    """Adds detection as a new object, without the points it shares with smaller objects; its index, None if too few remain."""
     detection = _without_smaller_objects_points(objects, detection, len(detection.points), -1, config)
-    if len(detection.points) >= config.min_points_threshold:
-        objects.append(detection)
+    if len(detection.points) < config.min_points_threshold:
+        return None
+    objects.append(detection)
+    return len(objects) - 1
 
 
 def _merge_into(objects: List[ConceptGraphObject], object_id: int, detection: ConceptGraphObject, config: ConceptGraphConfig) -> None:
@@ -283,21 +323,28 @@ def _near_any(points: np.ndarray, trees: List[KDTree], radius: float) -> np.ndar
     return near
 
 
-def _merge_overlapping(objects: List[ConceptGraphObject], config: ConceptGraphConfig) -> List[ConceptGraphObject]:
-    """concept-graphs' merge_overlap_objects: merge an object into another while the overlap of the first in the second
-    + their region-embedding similarity exceeds merge_object_thresh, each also above its own merge threshold."""
+def _merge_similarities(sources: List[ConceptGraphObject], targets: List[ConceptGraphObject], config: ConceptGraphConfig) -> np.ndarray:
+    """(sources, targets) overlap of each source in each target + their region-embedding similarity, 0 unless each passes
+    its own merge threshold."""
+    overlap = overlap_ratio_matrix([obj.points for obj in sources], [obj.points for obj in targets], config.downsample_voxel_size)
+    visual_sim = visual_similarity_matrix(
+        torch.stack([obj.region_feature for obj in sources]), torch.stack([obj.region_feature for obj in targets]),
+    ).numpy()
+    return np.where((overlap > config.merge_overlap_thresh) & (visual_sim > config.merge_visual_sim_thresh), overlap + visual_sim, 0)
+
+
+def _merge_overlapping(objects: List[ConceptGraphObject], claimed: set, config: ConceptGraphConfig) -> List[ConceptGraphObject]:
+    """concept-graphs' merge_overlap_objects: merge an object into another while _merge_similarities exceeds
+    merge_object_thresh, unless both are in claimed (each took a detection of this frame)."""
     if len(objects) < 2:
         return objects
-    overlap = overlap_ratio_matrix([obj.points for obj in objects], [obj.points for obj in objects], config.downsample_voxel_size)
-    features = torch.stack([obj.region_feature for obj in objects])
-    visual_sim = visual_similarity_matrix(features, features).numpy()
-    merge_sim = np.where((overlap > config.merge_overlap_thresh) & (visual_sim > config.merge_visual_sim_thresh), overlap + visual_sim, 0)
+    merge_sim = _merge_similarities(objects, objects, config)
     np.fill_diagonal(merge_sim, 0)
     kept = np.ones(len(objects), dtype=bool)
     for source, target in zip(*np.unravel_index(np.argsort(-merge_sim, axis=None), merge_sim.shape)):
         if merge_sim[source, target] <= config.merge_object_thresh:
             break
-        if kept[source] and kept[target]:
+        if kept[source] and kept[target] and not {source, target} <= claimed:
             objects[target] = objects[target].merged_with(objects[source], config.downsample_voxel_size)
             kept[source] = False
     return [obj for obj, keep in zip(objects, kept) if keep]
@@ -409,13 +456,13 @@ def foreground_score(obj: ConceptGraphObject, visible_frames: set, min_detection
 
 
 def classify(
-    resolved: ResolvedObjects, foreground_scores: Dict[int, float], views: ObjectViews, detector: Detector, size_ranges: Dict[int, Dict[str, Tuple[float, float]]],
+    resolved: ResolvedObjects, foreground_scores: Dict[int, float], view_probs: Dict[int, Dict[int, torch.Tensor]], size_ranges: Dict[int, Dict[str, Tuple[float, float]]],
 ) -> None:
-    """Gives each resolved object the mean class probabilities of its views (object_views) times its foreground score,
-    p(object) p(class | object), zero for the classes whose size_ranges its extent falls outside, dropping objects
-    without any view or plausible class."""
+    """Gives each resolved object the mean class probabilities of its views (view_probs, Detector.classify_objects of
+    object_views) times its foreground score, p(object) p(class | object), zero for the classes whose size_ranges its
+    extent falls outside, dropping objects without any view or plausible class."""
     scores = {}
-    for object_id, frame_probs in detector.classify_objects(views).items():
+    for object_id, frame_probs in view_probs.items():
         dimensions = resolved.object_dimensions(object_id)
         scores[object_id] = foreground_scores[object_id] * plausible_class_probs(frame_probs, dimensions, size_ranges)
     resolved.classified({object_id: object_scores for object_id, object_scores in scores.items() if object_scores.any()})

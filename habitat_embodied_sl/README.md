@@ -64,14 +64,17 @@ come from, out of it; they belong with the code that builds them (`common/env_ut
     neighbouring object, which would otherwise pull it into this one (a kettle's mask spilling onto the bowl beside it).
   - (1.4.3) **Match:** score the detection against each existing object. The spatial term is its 3D IoU with the part of that
     object visible in this frame (object points near the frame's downsampled depth cloud). The match score is that IoU
-    plus the cosine similarity of their region embeddings, or 0 when the IoU is under 0.1. The detection merges into
-    the best-scoring object, or becomes a new object if every score is 0.
+    plus the cosine similarity of their region embeddings, or 0 when the IoU is under 0.1. Detections are taken in
+    descending objectness × √(mask area, as a share of the frame), and each is also scored against the frame's earlier detections. It merges into
+    the best-scoring object, or becomes a new object if every score is 0. An object takes at most one detection per
+    frame, the first to claim it: a later detection matching it, or lying inside it by the merge test of 1.4.6, is
+    dropped (a part of it, or a smaller object on it, detected in the same frame).
   - (1.4.4) **Protect smaller objects:** before a merge or add, drop the detection's points within 2.5 cm of any smaller object
     other than the target, so a large object can't absorb what lies on it. A new object still needs ≥ 10 points.
   - (1.4.5) **Merge:** points are voxel-merged, each point keeping a count of the detections it appeared in. Region embedding
     and objectness are averaged, weighted by detection counts. Detected frames are unioned.
   - (1.4.6) **Merge overlapping objects:** a pair merges when overlap ratio > 0.5, embedding similarity > 0.5 and their
-    sum > 1.2. Pairs merge greedily, highest sum first.
+    sum > 1.2. Pairs merge greedily, highest sum first, except two objects that each took a detection of this frame.
 - (1.5) **Steer.** The step's lifted detections (1.3) also go to `agent.update_detections`, whose `ObjectTracker`
   (`common/hybrid_exploration/object_tracker.py`) denoises each as in 1.4.2 (detections under 10 points skipped) and
   matches it as in 1.4.3: it merges into the best-scoring tracked object, or is tracked as a new one if every score is 0

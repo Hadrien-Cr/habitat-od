@@ -44,12 +44,12 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set
 
 import numpy as np
-import torch  # noqa: F401  before habitat's modules, or CLIP's torch.jit.load aborts (free(): invalid pointer)
+import torch  # before habitat's modules, or CLIP's torch.jit.load aborts (free(): invalid pointer)
 from omegaconf import DictConfig, OmegaConf
 
 from common.env_utils.object_annotations import PROCTHOR_100C_SIZES_PATH, class_size_ranges, vocabulary_classes
 from common.utils.coco_utils import write_json
-from common.utils.concept_graph import ResolveConfig, classify, keep_foreground, object_size_ranges, resolve, subset_class_scores
+from common.utils.concept_graph import ConceptGraphObject, ResolveConfig, classify, keep_foreground, object_size_ranges, resolve, subset_class_scores
 from common.utils.dataset_writers import FULL_FRAMES, OBJECT_DS_DIR, TRAIN_DIR, VARIANTS, collection_root, flush_scene, split_writer
 from common.utils.eval_utils import (
     GROUND_TRUTH_JSON, PREDICTIONS_JSON, GroundTruthObjects, ResolvedDetections, matched_ground_truth, navigable_viewpoints,
@@ -68,7 +68,7 @@ from common.utils.raw_scene import (
 from common.utils.retrieval import (
     RetrievedView, SegmentationStyle, ViewSelection, first_views_mosaic, objects_views_mosaics, retrieve_resolved_views, retrieved_views,
 )
-from common.vision.detector import Detector, build_detector
+from common.vision.detector import Detector, ObjectViews, build_detector
 
 _TILE_DOWNSCALE = 2
 
@@ -77,14 +77,35 @@ def mosaic_max_rows(args: argparse.Namespace) -> Optional[int]:
     return None if args.no_split else MAX_MOSAIC_ROWS
 
 
-def resolve_and_classify(raw: RawScene, detector: Detector, cfg: DictConfig, size_ranges: Dict[int, Dict[str, tuple]]) -> ResolvedObjects:
-    """raw's fused objects resolved with cfg's resolve parameters, the foreground ones kept and classified among the
-    detector's classes their size fits, those whose class is none of cfg's left out and the others' scores cut to cfg's."""
-    resolve_config = ResolveConfig(**cfg.resolve)
+@dataclass(frozen=True)
+class ClassifiedMap:
+    """A scene's resolved, classified objects, the fused object each resolved object id indexes, every frame raytraced
+    with the resolved objects before the foreground filter, and the views (object_views) the kept ones were classified
+    from, with their class probabilities (Detector.classify_objects)."""
+
+    resolved: ResolvedObjects
+    sources: List[ConceptGraphObject]
+    raytraced: dict
+    views: ObjectViews
+    view_probs: Dict[int, Dict[int, torch.Tensor]]
+
+
+def classified_map(raw: RawScene, detector: Detector, resolve_config: ResolveConfig, size_ranges: Dict[int, Dict[str, tuple]]) -> ClassifiedMap:
+    """raw's fused objects resolved with resolve_config, the foreground ones kept and classified among the detector's
+    classes their size fits."""
     resolved, sources = resolve(raw.fused_objects, raw.config.downsample_voxel_size, resolve_config)
     raytraced = raytrace_frames(resolved, raw.frames, raw.camera, raw.visibility_filter)
     scores = keep_foreground(resolved, sources, raytraced, resolve_config.min_detection_rate)
-    classify(resolved, scores, object_views(resolved, raw.frames, raw.camera, raw.visibility_filter), detector, size_ranges)
+    views = object_views(resolved, raw.frames, raw.camera, raw.visibility_filter)
+    view_probs = detector.classify_objects(views)
+    classify(resolved, scores, view_probs, size_ranges)
+    return ClassifiedMap(resolved, sources, raytraced, views, view_probs)
+
+
+def resolve_and_classify(raw: RawScene, detector: Detector, cfg: DictConfig, size_ranges: Dict[int, Dict[str, tuple]]) -> ResolvedObjects:
+    """classified_map's objects with cfg's resolve parameters, those whose class is none of cfg's left out and the
+    others' scores cut to cfg's."""
+    resolved = classified_map(raw, detector, ResolveConfig(**cfg.resolve), size_ranges).resolved
     return resolved.classified(subset_class_scores(resolved.resolved_logits, class_id_mapping(list(detector.classes), list(cfg.classes))))
 
 

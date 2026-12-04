@@ -28,7 +28,7 @@ proposals count as negatives for which classes (the federated loss, Train) is th
 | Shots | balanced: K shot objects per class. K counts objects, not views or boxes. Drawn at load time from one 20-shot pool per source: seed 0 takes a class's first K shots in the pool's order (sim: distinct assets first, in train-scene order, `select_shots.py`), seeds 1 and 2 a seeded shuffle, so each seed's sets nest, `1 ⊂ 5 ⊂ 10 ⊂ 20`, each shot with its first N views (`views_per_object`, Select views), so N's sets nest too. N = 1 is TFA's protocol (one image per annotated instance) and is the number compared with the literature. Web: its labelled images, in download order for seed 0, N = 1. K ∈ {1, 5, 10, 20}, N ∈ {1, 4} |
 | Labels | sim: the simulator's ground truth (oracle class, box and every other instance of the frame). Web: Grounding DINO's boxes (pseudo) |
 | Fine-tuning | Foundational FSOD's on Detic (`ffsod`): backbone and proposals frozen, every ROI head trained, with `bgneg` or `fed` negatives (Train) |
-| Evaluation | `procthor_30c_eval` and an `hssd_30c_eval` test split; AP on C, grouped (Evaluate); NYU-47 for classes outside C |
+| Evaluation | `procthor_30c_eval` and an `hssd_30c_eval` test split; AP on C; NYU-47 for classes outside C |
 
 Because the classifier stays CLIP text for every class, a class that was never fine-tuned (one outside C, or a test
 vocabulary's own class) is still scored by its text embedding through the fine-tuned heads. No separate fallback
@@ -48,7 +48,7 @@ All steps run from the repo root with `PYTHONPATH=.`, the simulator and model st
 | 2'. Web shots | `habitat_embodied_sl/scrape_shots.py <config>` | no (Grounding DINO on the GPU), one call for every class | `raw/<run_name>/shots/<class>/` |
 | 3. Build | `habitat_embodied_sl/build_shots.py <raw run> <class set>`, e.g. `raw/procthor_20shot PROCTHOR_30C` | no (no GPU either), one call per dataset, once its pool is recorded | `datasets/<set>_sim/` or `datasets/<set>_web/`, `object_ds/` (every shot and view, with federated fields) |
 | 4. Train | `habitat_embodied_sl/main.py --config-file habitat_embodied_sl/config/<run>.yaml --run-name tfa/<run>` | no | `habitat_embodied_sl/logs/tfa/<run>/` |
-| 5. Evaluate | the trainer's `DetectionTasksEvaluator`, plus per-group AP | no | `coco_instances_results.json`, per-group AP |
+| 5. Evaluate | the trainer's `DetectionTasksEvaluator` | no | `coco_instances_results.json`, `results.json` |
 
 ### 1. Shot pool (`select_shots.py`)
 
@@ -441,10 +441,6 @@ FSOD's for `ffsod` (batch 8, LR 3.75e-6, 8,000 iterations, tuned there for Swin-
   labels) and built with `build_eval.py` restricted to HSSD_30C, the scenes split in half into val and test.
 - **Metrics:** AP, AP50, `class_AP`, TIDE, OCPP (the existing evaluator tasks) on C's classes, mean ± std over
   training seeds.
-- **Groups:** `hard` / `easy`: zero-shot Detic R50's `class_AP` on the **val** split ranks C's classes with at least
-  10 val instances. The lower half is `hard`, the rest `easy`. Ranking on val and reporting on test avoids the
-  selection bias of ranking on the reported set. Frozen proposals can't fix missed objects, so each group's TIDE
-  `Miss` vs `Cls` is reported too.
 - **Outside C:** NYU-47 (`nyu_common_frequent_test`), scored by text through the fine-tuned heads; for
   HSSD_30C, also HSSD_80C's other classes on `hssd_30c_eval`'s frames (collected with HSSD_80C labels).
 

@@ -21,7 +21,7 @@ K-shot sets are made is in `habitat_embodied_sl/kshot_pipeline.md`, and the over
   loaded (`ObjectViewsDataset`'s `shots`, `views` and `shot_seed`), not built.
 - **Runs** are `<backbone>_<set>_<method>[_<source>][_k<K>[n<N>]][_<negatives>][_s<seed>]`, after their config
   (`config/<run>.yaml`, or for K-shot runs their recipe's config with the split, draw and negatives on the command
-  line), and log to `logs/<run>/` (K-shot runs: `logs/tfa/<run>/`, `logs/tfa_3_12_fix/<run>/` after the proposal fix).
+  line), and log to `logs/<run>/` (K-shot runs: `logs/tfa/<run>/`; those trained before the proposal fix in `logs/old/tfa_pre_fix/<run>/`).
   For example: `r50_procthor_16sc_embodied_sl_V3_cls_box_drop_add`, `r50_procthor_30c_ffsod_sim_k10n1_fed`.
   - **Methods:** `source` (no training, `score_source.py`); `embodied_sl` (V's recipe: the ROI heads and the backbone at
     0.1× on a frozen teacher's proposals, box regression off); `ffsod` (Foundational FSOD's: every ROI head, box
@@ -230,9 +230,9 @@ class-agnostic, so per-class NMS at score 0.02 emits each box once per class (so
   iterations, and `FederatedDeticCascadeROIHeads`' loss (`meta_arch.py::federated_class_weights`): a proposal matched to
   no box is a negative for its frame's absent classes and its labelled ones, those with an unlabelled instance there
   excepted. Checked on CPU on two frames of each `procthor_30c_sim` split.
-- **Not implemented:** `sim_pseudo`'s fields, the evaluation groups (pipeline step 5) and O. `tfa_rows`, `tfa` and `tfa_imprint`
+- **Not implemented:** `sim_pseudo`'s fields and O. `tfa_rows`, `tfa` and `tfa_imprint`
   were dropped.
-- **Block 1 (2026-12-02/03, K = 10, N = 1, seed 0, `logs/tfa/`):** test AP, the source at 39.6 (PROCTHOR_30C):
+- **Block 1 (2026-12-02/03, K = 10, N = 1, seed 0, before the proposal fix, `logs/old/tfa_pre_fix/`):** test AP, the source at 39.6 (PROCTHOR_30C):
 
   | negatives | sim, one box | sim, full frame | web, one box | web, full frame |
   |---|---|---|---|---|
@@ -247,8 +247,8 @@ class-agnostic, so per-class NMS at score 0.02 emits each box once per class (so
 - **Proposal fix (2026-12-03):** every run above trained on the frozen teacher's eval-mode proposals, CenterNet2's
   test top-k (256 per frame), where Foundational FSOD trains on its frozen generator's training top-k (2,000, of which
   the ROI heads sample 512). `CustomFT_Detic`'s teacher generator now follows the model's mode; inference is unchanged.
-  Reruns in `logs/tfa_3_12_fix/`: one box `bgneg` 51.2 val AP at 2,000 iterations against 49.1 before, `fed` 53.4
-  (about +2 to +3 against the old run's best, scored on test then); Miss 6.6 → 2.6 and 7.1 → 2.0, Bkg 3.4 → 5.0 and
+  Reruns in `logs/tfa/`: one box `fed` 51.1 test AP at 8,000 iterations against 48.8 before (val 52.9, 53.4 at
+  2,000), `bgneg` 51.2 val AP at 2,000 iterations against 49.1 before; Miss 6.6 → 2.6 and 7.1 → 2.0, Bkg 3.4 → 5.0 and
   3.7 → 6.0.
 
 ## Questions

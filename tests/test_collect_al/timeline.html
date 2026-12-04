@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fusion timeline</title>
+<style>
+  :root { --bg: #f7f7f5; --panel: #fff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e3de; --accent: #2f6fdf; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.4 system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  header { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 15px; margin: 0; }
+  header label { display: flex; align-items: center; gap: 5px; }
+  header input[type=number] { width: 62px; font: inherit; }
+  header input[type=range] { width: 200px; }
+  button, select { font: inherit; }
+  #summary { color: var(--muted); }
+  main { display: grid; grid-template-columns: 120px minmax(0, 1fr) 300px; height: calc(100vh - 47px); }
+  #rowTitles { position: relative; border-right: 1px solid var(--line); background: var(--panel); overflow: hidden; }
+  #rowTitles div { position: absolute; left: 8px; right: 6px; font-weight: 600; color: var(--muted); text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
+  #scroller { overflow: auto; position: relative; }
+  #canvas { position: relative; }
+  svg#edges { position: absolute; left: 0; top: 0; pointer-events: none; }
+  .colHeader { position: absolute; font-weight: 600; }
+  .colHeader span { font-weight: 400; color: var(--muted); }
+  .frame { position: absolute; border-radius: 3px; cursor: zoom-in; }
+  #lightbox { position: fixed; inset: 0; background: #000d; display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 10; cursor: zoom-out; }
+  #lightbox.open { display: flex; }
+  #lightbox img { max-width: 96vw; max-height: 90vh; border-radius: 4px; display: block; }
+  #lightboxStage { position: relative; overflow: hidden; border-radius: 4px; }
+  .locator { position: relative; width: 100%; aspect-ratio: 1; overflow: hidden; border-radius: 3px; margin: 4px 0; cursor: zoom-in; }
+  .locator .stage { position: absolute; }
+  .locator img { width: 100%; height: 100%; display: block; max-width: none; border-radius: 0; }
+  .hit { position: absolute; min-width: 12px; min-height: 12px; outline: 2px solid #ff2d2d; transform: translate(-50%, -50%); }
+  #lightbox div { color: #eee; margin-top: 8px; }
+  .lane { position: absolute; left: 0; border-top: 1px solid var(--line); }
+  .cell { position: absolute; display: flex; gap: 4px; border-radius: 4px; background: var(--panel); border: 1px solid var(--line); padding: 3px; cursor: pointer; }
+  .cell.idle { opacity: .45; }
+  .badge { flex: 0 0 40px; height: 24px; border-radius: 12px; color: #fff; font-size: 10px; font-weight: 600; text-shadow: 0 0 2px #0008;
+           display: flex; align-items: center; justify-content: center; }
+  .badge.new { outline: 2px dashed #000; outline-offset: -2px; }
+  .badge.kept { box-shadow: 0 0 0 2px #3a9a5b; }
+  .badge.discarded { opacity: .55; }
+  .crops { display: flex; flex-wrap: wrap; gap: 1px; align-content: flex-start; }
+  .crops img { width: 29px; height: 29px; display: block; border-radius: 2px; }
+  .crops img.latest { outline: 2px solid #000; outline-offset: -2px; }
+  .members { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 6px 0; }
+  .members figure { margin: 0; }
+  .members figure.latest .locator { outline: 2px solid #000; outline-offset: -2px; }
+  .members figcaption { font-size: 10px; color: var(--muted); text-align: center; cursor: pointer; }
+  .merged { font-size: 9px; color: #d64545; position: absolute; right: 4px; bottom: 1px; }
+  .node { position: absolute; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+          font-size: 9px; font-weight: 600; color: #fff; text-shadow: 0 0 2px #0008; cursor: pointer; border: 2px solid transparent; }
+  .node.new { border: 2px dashed #000; }
+  .node.dropped { background: #fff !important; color: var(--muted); text-shadow: none; border: 2px solid #e3922b; }
+  .node.absorbed, .node.too_few_points, .node.no_depth { background: #fff !important; color: var(--muted); text-shadow: none; border: 2px solid #bbb; }
+  .node.too_few_points, .node.no_depth { border-style: dotted; }
+  .node.no_depth { background: #eee !important; }
+  .dim { opacity: .12; }
+  aside { border-left: 1px solid var(--line); background: var(--panel); padding: 10px 12px; overflow-y: auto; }
+  aside img { max-width: 160px; border-radius: 3px; }
+  h2 { font-size: 13px; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .legend div { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+  .swatch { width: 22px; height: 0; border-top: 2px solid; }
+  .note { color: var(--muted); font-size: 11px; }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: 2px 4px; border-bottom: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Fusion timeline</h1>
+  <label>from step <input type="range" id="fromRange" min="0" value="0"><input type="number" id="fromNumber" min="0" value="0"></label>
+  <label>to step <input type="range" id="toRange" min="0" value="11"><input type="number" id="toNumber" min="0" value="11"></label>
+  <label>colour <select id="colorBy"><option value="object">belief bₖ</option><option value="error">oracle error eₖ</option><option value="class">class ĉₖ</option></select></label>
+  <label>node order <select id="nodeOrder"><option value="rank">rank i (decreasing sₜ,ᵢ)</option><option value="size">mask area |Mₜ,ᵢ|</option></select></label>
+  <label><input type="checkbox" id="edgeAssign" checked> <i>d</i><sub>t,i</sub> → <i>b</i><sub>k</sub></label>
+  <label><input type="checkbox" id="edgeMerge" checked> merges <i>b</i><sub>j</sub> → <i>b</i><sub>k</sub></label>
+  <label><input type="checkbox" id="edgeTrack"> <i>S</i><sub>k</sub>: <i>t</i> → <i>t</i>+1</label>
+  <label><input type="checkbox" id="edgeDropped" checked> dropped → first claim</label>
+  <a id="graphLink" href="#">3D annotation graph →</a>
+  <a id="resolutionLink" href="#">resolution →</a>
+  <span id="summary"></span>
+</header>
+<main>
+  <div id="rowTitles"></div>
+  <div id="scroller"><div id="canvas"><svg id="edges"></svg></div></div>
+  <aside>
+    <section class="legend">
+      <h2>Rows</h2>
+      <p class="note">Badge ring: green, kept as a resolved object; faded, discarded by the build (see resolution.html for why).<br>
+        <b>Frame <i>I</i><sub>t</sub>:</b> the step's rgb, each detection <i>d</i><sub>t,i</sub> tinted in its belief's colour (grey: in none).<br>
+        <b>Beliefs <i>b</i><sub>k</sub> ∈ 𝓑<sub>t</sub>:</b> one row per belief, from the step it is created to the step it is merged into another. Its cell at
+        step <i>t</i> holds the crops of its members <i>S</i><sub>k</sub> so far (outlined: taken at <i>t</i>, at most one, |<i>S</i><sub>k</sub> ∩ {(<i>t</i>, ·)}| ≤ 1;
+        faded cell: none taken at <i>t</i>; dashed badge: created at <i>t</i>).<br>
+        <b>Nodes <i>d</i><sub>t,i</sub>:</b> the step's detections, numbered by rank <i>i</i> (decreasing objectness <i>s</i><sub>t,i</sub>), laid out in that order or by
+        mask area |<i>M</i><sub>t,i</sub>|, filled with their belief's colour, fused in decreasing <i>s</i><sub>t,i</sub>√(|<i>M</i><sub>t,i</sub>| / |<i>I</i><sub>t</sub>|); dashed ring: started a new belief (<code>new</code>);
+        orange ring: dropped, its belief already took a detection at this step (<code>dropped</code>); white: its points lay on smaller beliefs (<code>absorbed</code>); dotted white: not lifted, |<i>P</i><sub>t,i</sub>| &lt; <i>n</i><sub>min</sub> once the floor and background walls are removed
+        (<code>too_few_points</code>); dotted grey: not lifted, under 5·10<sup>−4</sup> of <i>I</i><sub>t</sub> with valid depth under <i>M</i><sub>t,i</sub> (<code>no_depth</code>, mostly tiny masks).
+        Hover or click a node for its reason.</p>
+      <h2>Edges</h2>
+      <div><span class="swatch" style="border-color: #555"></span><i>d</i><sub>t,i</sub> → its crop in <i>b</i><sub>a<sub>t,i</sub></sub> (width: sim(<i>d</i><sub>t,i</sub>, <i>b</i><sub>k</sub>))</div>
+      <div><span class="swatch" style="border-color: #555; border-top-style: dashed"></span><i>d</i><sub>t,i</sub> started a new belief</div>
+      <div><span class="swatch" style="border-color: #d64545; border-top-style: dashed"></span>merge <i>b</i><sub>j</sub> → <i>b</i><sub>k</sub></div>
+      <div><span class="swatch" style="border-color: #2f6fdf; border-top-style: dotted"></span>members of one belief at <i>t</i> and <i>t</i>+1</div>
+      <div><span class="swatch" style="border-color: #e3922b; border-top-style: dashed"></span>dropped <i>d</i><sub>t,i</sub> → the detection whose claim on its belief came first at <i>t</i></div>
+    </section>
+    <section id="detail"><h2>Selection</h2><p class="note">Click a node or a belief cell.</p></section>
+  </aside>
+</main>
+<div id="lightbox"><div id="lightboxStage"><img id="lightboxImage"><div class="hit" id="lightboxHit"></div></div><div id="lightboxCaption"></div></div>
+<script>
+const COL = 260, GAP = 110, ROW_GAP = 34, CROP_CELL = 30, CROPS_PER_LINE = 7, LANE_GAP = 6;
+const NODE = 24, NODE_CELL = 30, NODES_PER_ROW = 8;
+const ERROR_COLORS = { false_positive: "#d64545", wrong_class: "#e3922b", correct: "#3a9a5b", dropped: "#999" };
+const PALETTE = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac",
+  "#1f77b4", "#2ca02c", "#9467bd", "#8c564b", "#17becf", "#bcbd22", "#7f7f7f", "#d62728", "#ff7f0e", "#aec7e8"];
+function statusText(step, instance) {
+  const winner = step.instances.find((candidate) => candidate.index === instance.lost_to);
+  const reasons = {
+    dropped: winner && `lost to ${plainSym("d", `${step.step},${winner.index}`)}, which claimed ${plainSym("b", winner.object)} first at this step (higher sₜ,ᵢ√(|M|/|I|)): it matched that belief, or lies inside it (mrg > 1.2)`,
+    fused: `joined ${plainSym("b", instance.object)}`,
+    new: `started ${plainSym("b", instance.object)}`,
+    absorbed: `joined no belief: its |P| = ${instance.points} points lay on smaller nearby beliefs, too few left to join or start one`,
+    too_few_points: `not lifted: |P| = ${instance.points} < n_min = ${state.timeline.min_points_threshold} once the floor and background walls are removed`,
+    no_depth: `not lifted: under 5·10⁻⁴ of the frame with valid depth under its mask, mostly a tiny mask (|M|/|I| = ${(100 * instance.area).toFixed(3)}%)`,
+  };
+  return `${instance.status} — ${reasons[instance.status]}`;
+}
+const state = { timeline: null, base: "", graphUrl: "", focus: null, classes: [], lightbox: null };
+const $ = (id) => document.getElementById(id);
+const SUBSCRIPTS = Object.fromEntries([..."0123456789()"].map((digit, index) => [digit, "₀₁₂₃₄₅₆₇₈₉₍₎"[index]]));
+const sym = (base, sub = "", sup = "") => `<i>${base}</i>${sup === "" ? "" : `<sup>${sup}</sup>`}${sub === "" ? "" : `<sub>${sub}</sub>`}`;
+const plainSym = (base, sub) => `${base}${[...String(sub)].map((character) => SUBSCRIPTS[character] || character).join("")}`;
+
+function objectColor(objectId) {
+  if (objectId === null || objectId === undefined) return "#aaa";
+  const object = state.timeline.objects[objectId];
+  const mode = $("colorBy").value;
+  if (mode === "error") return ERROR_COLORS[object.error];
+  if (mode === "class") return object.class ? PALETTE[state.classes.indexOf(object.class) % PALETTE.length] : "#aaa";
+  return object.color;
+}
+
+function accumulateBeliefs(steps) {
+  const crops = {};
+  for (const step of steps) {
+    for (const merge of step.merges) {
+      crops[merge.into] = [...(crops[merge.into] || []), ...(crops[merge.from] || [])].sort((a, b) => a.step - b.step || a.index - b.index);
+      delete crops[merge.from];
+    }
+    for (const instance of step.instances.filter((candidate) => candidate.object !== null)) {
+      (crops[instance.object] = crops[instance.object] || []).push({ crop: instance.crop, step: step.step, index: instance.index });
+    }
+    const touched = Object.fromEntries(step.objects.map((object) => [object.id, object]));
+    step.beliefs = Object.fromEntries(Object.entries(crops).map(([id, list]) => [id, {
+      id: +id, crops: [...list], touched: id in touched, new: Boolean(touched[id] && touched[id].new),
+      mergedFrom: step.merges.filter((merge) => merge.into === +id).map((merge) => merge.from),
+    }]));
+  }
+}
+
+function shownSteps() {
+  return state.timeline.steps.slice(+$("fromNumber").value, +$("toNumber").value + 1);
+}
+
+function cellHeight(belief) {
+  return Math.max(1, Math.ceil(belief.crops.length / CROPS_PER_LINE)) * CROP_CELL + 8;
+}
+
+function laneLayout(steps, top) {
+  const ids = [...new Set(steps.flatMap((step) => Object.keys(step.beliefs).map(Number)))].sort((a, b) => a - b);
+  const lanes = {};
+  let y = top;
+  for (const id of ids) {
+    const height = Math.max(...steps.map((step) => (step.beliefs[id] ? cellHeight(step.beliefs[id]) : 0)));
+    lanes[id] = { top: y, height };
+    y += height + LANE_GAP;
+  }
+  return { lanes, bottom: y };
+}
+
+function element(tag, className, style, parent) {
+  const node = document.createElement(tag);
+  node.className = className;
+  Object.assign(node.style, style);
+  parent.appendChild(node);
+  return node;
+}
+
+function placeCells(step, x, lanes, canvas, anchors) {
+  for (const belief of Object.values(step.beliefs)) {
+    const object = state.timeline.objects[belief.id], lane = lanes[belief.id];
+    const cell = element("div", `cell${belief.touched ? "" : " idle"}`, { left: `${x}px`, top: `${lane.top}px`, width: `${COL}px`, height: `${cellHeight(belief)}px` }, canvas);
+    cell.dataset.object = belief.id;
+    cell.title = `${plainSym("b", belief.id)}: |S| = ${belief.crops.length} so far\nfate: ${object.fate.text}${object.fate.fused_into === undefined ? "" : ` (after its fusion into ${plainSym("b", object.fate.fused_into)})`}`;
+    cell.innerHTML = `<div class="badge${belief.new ? " new" : ""} ${object.fate.stage === "kept" ? "kept" : "discarded"}" style="background: ${objectColor(belief.id)}">${sym("b", belief.id)}</div>
+      <div class="crops">${belief.crops.map((crop) => `<img loading="lazy" src="${state.base}${crop.crop}" title="${plainSym("d", `${crop.step},${crop.index}`)}"
+        class="${crop.step === step.step ? "latest" : ""}">`).join("")}</div>
+      ${belief.mergedFrom.length ? `<span class="merged">+ merged ${belief.mergedFrom.map((id) => sym("b", id)).join(", ")}</span>` : ""}`;
+    cell.addEventListener("click", () => select(belief.id, false, belief.crops, step.step));
+    anchors.cells[`${step.step}:${belief.id}`] = { left: x, right: x + COL, y: lane.top + 15 };
+    belief.crops.forEach((crop, position) => {
+      if (crop.step !== step.step) return;
+      anchors.crops[`${step.step}:${crop.index}`] = {
+        x: x + 3 + 44 + (position % CROPS_PER_LINE) * CROP_CELL + CROP_CELL / 2, y: lane.top + 3 + (Math.floor(position / CROPS_PER_LINE) + 1) * CROP_CELL,
+      };
+    });
+  }
+}
+
+function orderedNodes(step) {
+  return $("nodeOrder").value === "size" ? [...step.instances].sort((a, b) => b.area - a.area) : step.instances;
+}
+
+function placeNodes(step, x, top, canvas, anchors) {
+  orderedNodes(step).forEach((instance, position) => {
+    const left = x + (position % NODES_PER_ROW) * NODE_CELL, y = top + Math.floor(position / NODES_PER_ROW) * NODE_CELL;
+    const node = element("div", `node ${instance.status}`, { left: `${left}px`, top: `${y}px`, background: objectColor(instance.object) }, canvas);
+    node.textContent = instance.index;
+    node.title = `${plainSym("d", `${step.step},${instance.index}`)}: ${statusText(step, instance)}\n` +
+      `s = ${instance.objectness}, |M|/|I| = ${(100 * instance.area).toFixed(2)}%, sim₍₁₎ = ${instance.best}, sim₍₂₎ = ${instance.second}`;
+    node.dataset.object = instance.object === null ? "" : instance.object;
+    node.addEventListener("click", () => showNode(step, instance));
+    anchors.nodes[`${step.step}:${instance.index}`] = { x: left + NODE / 2, y, right: left + NODE, middle: y + NODE / 2 };
+  });
+}
+
+function line(svg, from, to, color, width, dash, object) {
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  const vertical = Math.abs(to.y - from.y) > Math.abs(to.x - from.x);
+  const control = vertical ? `${from.x},${(from.y + to.y) / 2} ${to.x},${(from.y + to.y) / 2}` : `${(from.x + to.x) / 2},${from.y} ${(from.x + to.x) / 2},${to.y}`;
+  path.setAttribute("d", `M${from.x},${from.y} C${control} ${to.x},${to.y}`);
+  path.setAttribute("stroke", color);
+  path.setAttribute("stroke-width", width);
+  path.setAttribute("fill", "none");
+  if (dash) path.setAttribute("stroke-dasharray", dash);
+  path.dataset.object = object === null || object === undefined ? "" : object;
+  svg.appendChild(path);
+}
+
+function drawStepEdges(step, anchors, svg) {
+  if ($("edgeDropped").checked) {
+    for (const instance of step.instances.filter((candidate) => candidate.lost_to !== null && candidate.lost_to !== undefined)) {
+      const from = anchors.nodes[`${step.step}:${instance.index}`], to = anchors.nodes[`${step.step}:${instance.lost_to}`];
+      if (from && to) line(svg, { x: from.x, y: from.middle }, { x: to.x, y: to.middle }, "#e3922b", 1.5, "2 3", null);
+    }
+  }
+  if (!$("edgeAssign").checked) return;
+  for (const instance of step.instances) {
+    const from = anchors.nodes[`${step.step}:${instance.index}`], to = anchors.crops[`${step.step}:${instance.index}`];
+    if (from && to) line(svg, from, to, objectColor(instance.object), 0.5 + 1.5 * instance.best, instance.status === "new" ? "4 3" : null, instance.object);
+  }
+}
+
+function drawTransitionEdges(step, next, anchors, svg) {
+  if ($("edgeMerge").checked) {
+    for (const merge of next.merges) {
+      const from = anchors.cells[`${step.step}:${merge.from}`], to = anchors.cells[`${next.step}:${merge.into}`];
+      if (from && to) line(svg, { x: from.right, y: from.y }, { x: to.left, y: to.y }, "#d64545", 2, "5 3", merge.into);
+    }
+  }
+  if (!$("edgeTrack").checked) return;
+  for (const instance of step.instances.filter((candidate) => candidate.object !== null)) {
+    const from = anchors.nodes[`${step.step}:${instance.index}`];
+    for (const later of next.instances.filter((candidate) => candidate.object === instance.object)) {
+      const to = anchors.nodes[`${next.step}:${later.index}`];
+      line(svg, { x: from.right, y: from.middle }, { x: to.x - NODE / 2, y: to.middle }, "#2f6fdf", 1, "2 3", instance.object);
+    }
+  }
+}
+
+function render() {
+  const canvas = $("canvas"), svg = $("edges"), steps = shownSteps();
+  canvas.querySelectorAll(".cell, .node, .frame, .colHeader, .lane").forEach((node) => node.remove());
+  svg.innerHTML = "";
+  const tops = { frame: 26 };
+  tops.beliefs = tops.frame + COL + ROW_GAP;
+  const { lanes, bottom } = laneLayout(steps, tops.beliefs);
+  tops.nodes = bottom + ROW_GAP;
+  const width = 24 + steps.length * (COL + GAP);
+  const height = tops.nodes + Math.ceil(Math.max(1, ...steps.map((step) => step.instances.length)) / NODES_PER_ROW) * NODE_CELL + 30;
+  for (const lane of Object.values(lanes)) element("div", "lane", { top: `${lane.top - LANE_GAP / 2}px`, width: `${width}px` }, canvas);
+  const anchors = { cells: {}, crops: {}, nodes: {} };
+  steps.forEach((step, column) => {
+    const x = 12 + column * (COL + GAP);
+    const header = element("div", "colHeader", { left: `${x}px`, top: "4px" }, canvas);
+    header.innerHTML = `${sym("t")} = ${step.step} <span>· ${sym("N", "t")} = ${step.instances.length} · |𝓑<sub>t</sub>| = ${step.num_objects}${step.merges.length ? ` · ${step.merges.length} merges` : ""}</span>`;
+    const frame = element("img", "frame", { left: `${x}px`, top: `${tops.frame}px`, width: `${COL}px` }, canvas);
+    frame.src = state.base + step.image;
+    frame.addEventListener("click", () => openFrame(state.timeline.steps.indexOf(step)));
+    placeCells(step, x, lanes, canvas, anchors);
+    placeNodes(step, x, tops.nodes, canvas, anchors);
+  });
+  Object.assign(canvas.style, { width: `${width}px`, height: `${height}px` });
+  svg.setAttribute("width", width);
+  svg.setAttribute("height", height);
+  steps.forEach((step, column) => {
+    drawStepEdges(step, anchors, svg);
+    if (steps[column + 1]) drawTransitionEdges(step, steps[column + 1], anchors, svg);
+  });
+  $("rowTitles").innerHTML = [[`frame ${sym("I", "t")} + detections`, tops.frame], [`beliefs ${sym("b", "k")} ∈ 𝓑<sub>t</sub>`, tops.beliefs], [`nodes ${sym("d", "t,i")}`, tops.nodes]]
+    .map(([title, top]) => `<div style="top: ${top}px">${title}</div>`).join("");
+  applyFocus();
+}
+
+function hitStyle(box, window = [0, 0, 1, 1]) {
+  const [x0, y0, x1, y1] = box, [wx0, wy0, wx1, wy1] = window, ww = wx1 - wx0, wh = wy1 - wy0;
+  const centre = (low, high, origin, extent) => `${(100 * ((low + high) / 2 - origin)) / extent}%`;
+  return `left: ${centre(x0, x1, wx0, ww)}; top: ${centre(y0, y1, wy0, wh)}; width: ${(100 * (x1 - x0)) / ww}%; height: ${(100 * (y1 - y0)) / wh}%`;
+}
+
+function contextWindow(box) {
+  const [x0, y0, x1, y1] = box, side = Math.min(1, Math.max(0.25, 3 * Math.max(x1 - x0, y1 - y0)));
+  const left = Math.min(Math.max(0, (x0 + x1) / 2 - side / 2), 1 - side), top = Math.min(Math.max(0, (y0 + y1) / 2 - side / 2), 1 - side);
+  return [left, top, left + side, top + side];
+}
+
+function locatorHtml(step, instance, window) {
+  const [wx0, wy0, wx1, wy1] = window, scale = 100 / (wx1 - wx0);
+  return `<div class="locator" data-step="${step.step}" data-index="${instance.index}">
+    <div class="stage" style="width: ${scale}%; height: ${100 / (wy1 - wy0)}%; left: ${-wx0 * scale}%; top: ${(-wy0 * 100) / (wy1 - wy0)}%">
+      <img src="${state.base}${step.rgb}"><div class="hit" style="${hitStyle(instance.box)}"></div></div></div>`;
+}
+
+function openFrame(index, box = null) {
+  const steps = state.timeline.steps;
+  state.lightbox = Math.min(Math.max(0, index), steps.length - 1);
+  const step = steps[state.lightbox];
+  $("lightboxImage").src = state.base + (box ? step.rgb : step.image);
+  $("lightboxHit").style.display = box ? "block" : "none";
+  if (box) $("lightboxHit").style.cssText = hitStyle(box);
+  $("lightboxCaption").textContent = `t = ${step.step} · Nₜ = ${step.instances.length} · |𝓑ₜ| = ${step.num_objects} · ← / → previous / next step, Esc or click to close`;
+  $("lightbox").classList.add("open");
+}
+
+function closeFrame() {
+  state.lightbox = null;
+  $("lightbox").classList.remove("open");
+}
+
+function applyFocus() {
+  document.querySelectorAll("#canvas [data-object]").forEach((node) => {
+    node.classList.toggle("dim", state.focus !== null && node.dataset.object !== String(state.focus));
+  });
+}
+
+function showNode(step, instance) {
+  select(instance.object, true);
+  $("detail").insertAdjacentHTML("afterbegin", `<h2>Node ${sym("d", `${step.step},${instance.index}`)}</h2>
+    <p class="note">Where it is in the frame (click for full view), then a padded close-up:</p>
+    <div class="nodeView">${locatorHtml(step, instance, [0, 0, 1, 1])}
+    ${locatorHtml(step, instance, contextWindow(instance.box))}</div>
+    <p>${statusText(step, instance)}</p>
+    <p class="note">${sym("s", "t,i")} = ${instance.objectness} · |${sym("M", "t,i")}| / |${sym("I", "t")}| = ${(100 * instance.area).toFixed(2)}% · priority ${sym("s", "t,i")}√(|${sym("M", "t,i")}| / |${sym("I", "t")}|) = ${(instance.objectness * Math.sqrt(instance.area)).toFixed(3)}${instance.points === null ? "" : ` · |${sym("P", "t,i")}| = ${instance.points}`} ·
+      sim<sub>(1)</sub> = ${instance.best}, sim<sub>(2)</sub> = ${instance.second}, ${sym("m", "t,i")} = ${(instance.best - instance.second).toFixed(3)}</p>`);
+  $("detail").querySelectorAll(".nodeView .locator").forEach((locator) => locator.addEventListener("click", () => {
+    openFrame(state.timeline.steps.indexOf(step), instance.box);
+  }));
+}
+
+function allMembers(objectId) {
+  const last = [...state.timeline.steps].reverse().find((step) => step.beliefs[objectId]);
+  return last ? last.beliefs[objectId].crops : [];
+}
+
+function membersHtml(members, atStep) {
+  return `<div class="members">${members.map((member) => {
+    const step = state.timeline.steps.find((candidate) => candidate.step === member.step);
+    const instance = step.instances.find((candidate) => candidate.index === member.index);
+    return `<figure class="${member.step === atStep ? "latest" : ""}">${locatorHtml(step, instance, contextWindow(instance.box))}
+      <figcaption data-jump="${member.step}">${sym("d", `${member.step},${member.index}`)}</figcaption></figure>`;
+  }).join("")}</div>`;
+}
+
+function select(objectId, keep = false, members = null, atStep = null) {
+  state.focus = keep || state.focus !== objectId ? objectId : null;
+  applyFocus();
+  $("detail").innerHTML = "";
+  if (state.focus === null) return;
+  const object = state.timeline.objects[objectId];
+  const appearances = state.timeline.steps.filter((step) => step.instances.some((instance) => instance.object === objectId));
+  const merged = state.timeline.steps.flatMap((step) => step.merges.filter((merge) => merge.from === objectId || merge.into === objectId).map((merge) => ({ ...merge, step: step.step })));
+  const link = object.node !== null && state.graphUrl ? `<p><a href="graph_viewer.html?graph=${encodeURIComponent(state.graphUrl)}&node=${object.node}" target="_blank">open ${sym("ω", object.node)} in the 3D annotation graph</a></p>` : "";
+  $("detail").innerHTML = `<h2>Belief ${sym("b", objectId)}</h2>
+    <p>final: ${sym("ĉ")} = <b>${object.class || "none"}</b>, ${sym("e")} = ${object.error}${object.node !== null ? `, resolved as ${sym("ω", object.node)}` : ""}</p>
+    <p>fate: ${object.fate.fused_into === undefined ? "" : `merged into ${sym("b", object.fate.fused_into)} during fusion, then `}${object.fate.text}</p>${link}
+    <table>
+      <tr><td>steps of its members ${sym("S", objectId)}</td><td>${appearances.map((step) => step.step).join(", ") || "–"}</td></tr>
+      <tr><td>merges</td><td>${merged.map((merge) => `${sym("t")} = ${merge.step}: ${sym("b", merge.from)} → ${sym("b", merge.into)}`).join("<br>") || "–"}</td></tr>
+    </table>
+    <p class="note">Members ${sym("S", objectId)}${atStep === null ? "" : ` up to ${sym("t")} = ${atStep} (outlined: taken at ${atStep})`}, ${(members || allMembers(objectId)).length} crops, each in a padded close-up of its frame (click for the full frame, click its label to move the window to its step):</p>
+    ${membersHtml(members || allMembers(objectId), atStep)}
+    <p class="note">Move the window to one of its steps:</p>
+    <p>${appearances.slice(0, 12).map((step) => `<button data-jump="${step.step}">${step.step}</button>`).join(" ")}</p>`;
+  $("detail").querySelectorAll(".members .locator").forEach((locator) => locator.addEventListener("click", () => {
+    const index = state.timeline.steps.findIndex((step) => step.step === +locator.dataset.step);
+    openFrame(index, state.timeline.steps[index].instances.find((instance) => instance.index === +locator.dataset.index).box);
+  }));
+  $("detail").querySelectorAll("[data-jump]").forEach((button) => button.addEventListener("click", () => {
+    const width = +$("toNumber").value - +$("fromNumber").value, index = state.timeline.steps.findIndex((step) => step.step === +button.dataset.jump);
+    setWindow(index, index + width);
+  }));
+}
+
+function setWindow(first, last) {
+  const maxIndex = state.timeline.steps.length - 1;
+  first = Math.min(Math.max(0, first), maxIndex);
+  last = Math.min(Math.max(first, last), maxIndex);
+  $("fromRange").value = $("fromNumber").value = first;
+  $("toRange").value = $("toNumber").value = last;
+  render();
+}
+
+function bindWindowInputs() {
+  const width = () => +$("toNumber").value - +$("fromNumber").value;
+  $("fromRange").addEventListener("input", () => { const first = +$("fromRange").value; setWindow(first, Math.max(first, +$("toNumber").value)); });
+  $("toRange").addEventListener("input", () => { const last = +$("toRange").value; setWindow(Math.min(last, +$("fromNumber").value), last); });
+  $("fromNumber").addEventListener("change", () => { const first = +$("fromNumber").value; setWindow(first, first + Math.max(0, width())); });
+  $("toNumber").addEventListener("change", () => { const last = +$("toNumber").value; setWindow(Math.min(last, +$("fromNumber").value), last); });
+}
+
+async function load(url) {
+  const response = await fetch(url);
+  if (!response.ok) { $("summary").textContent = `could not load ${url} (${response.status})`; return; }
+  state.timeline = await response.json();
+  state.base = url.slice(0, url.lastIndexOf("/") + 1);
+  state.graphUrl = `${state.base}graph.json`;
+  $("graphLink").href = `graph_viewer.html?graph=${encodeURIComponent(state.graphUrl)}`;
+  $("resolutionLink").href = `resolution.html?timeline=${encodeURIComponent(url)}`;
+  state.classes = [...new Set(Object.values(state.timeline.objects).map((object) => object.class).filter(Boolean))].sort();
+  accumulateBeliefs(state.timeline.steps);
+  const objects = Object.values(state.timeline.objects);
+  $("summary").textContent = `${state.timeline.scene} · T = ${state.timeline.steps.length} steps · ${objects.length} beliefs created, ` +
+    `|𝓑_T| = ${state.timeline.num_replayed} after merges (${state.timeline.num_recorded} recorded) · ` +
+    `${objects.filter((object) => object.error === "dropped").length} dropped by the build`;
+  for (const id of ["fromRange", "toRange", "fromNumber", "toNumber"]) $(id).max = state.timeline.steps.length - 1;
+  setWindow(0, 11);
+}
+
+bindWindowInputs();
+$("lightbox").addEventListener("click", closeFrame);
+document.addEventListener("keydown", (event) => {
+  if (state.lightbox === null) return;
+  if (event.key === "Escape") closeFrame();
+  if (event.key === "ArrowLeft") openFrame(state.lightbox - 1);
+  if (event.key === "ArrowRight") openFrame(state.lightbox + 1);
+});
+["colorBy", "nodeOrder", "edgeAssign", "edgeMerge", "edgeTrack", "edgeDropped"].forEach((id) => $(id).addEventListener("input", render));
+load(new URLSearchParams(location.search).get("timeline") || "outputs/graphs/ProcTHOR-Train-2/timeline.json");
+</script>
+</body>
+</html>

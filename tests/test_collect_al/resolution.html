@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Belief resolution</title>
+<style>
+  :root { --bg: #f7f7f5; --panel: #fff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e3de; --accent: #2f6fdf; }
+  body { margin: 0; font: 13px/1.4 system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 15px; margin: 0; }
+  #summary, .note { color: var(--muted); }
+  .note { font-size: 11px; }
+  main { padding: 12px 16px; }
+  table { border-collapse: collapse; width: 100%; background: var(--panel); }
+  th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); position: sticky; top: 49px; background: var(--panel); }
+  .belief { display: inline-flex; align-items: center; justify-content: center; min-width: 38px; height: 22px; border-radius: 11px; color: #fff; font-weight: 600; text-shadow: 0 0 2px #0008; }
+  .detections { display: flex; flex-wrap: wrap; gap: 4px; max-width: 560px; }
+  .detections figure { margin: 0; width: 72px; }
+  .detections figcaption { font-size: 10px; color: var(--muted); text-align: center; }
+  .locator { position: relative; width: 72px; height: 72px; overflow: hidden; border-radius: 3px; display: block; }
+  .locator .stage { position: absolute; }
+  .locator img { width: 100%; height: 100%; display: block; max-width: none; }
+  .hit { position: absolute; min-width: 6px; min-height: 6px; outline: 2px solid #ff2d2d; transform: translate(-50%, -50%); }
+  .tag { display: inline-block; padding: 1px 6px; border-radius: 8px; font-size: 11px; color: #fff; }
+  .tag.kept { background: #3a9a5b; } .tag.background { background: #8a6d3b; } .tag.no_class { background: #b07aa1; }
+  .tag.min_detections, .tag.shared_points, .tag.merge_adjacent, .tag.unmatched { background: #999; }
+  .error.correct { color: #3a9a5b; } .error.false_positive { color: #d64545; } .error.wrong_class { color: #e3922b; }
+  label { white-space: nowrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Belief resolution</h1>
+  <span id="filters"></span>
+  <a id="timelineLink" href="#">fusion timeline →</a>
+  <a id="graphLink" href="#">3D annotation graph →</a>
+  <span id="summary"></span>
+</header>
+<main>
+  <p class="note">One row per belief <i>b</i><sub>k</sub> the fusion created: its own detections <i>d</i><sub>t,i</sub> (padded close-ups of the plain frame, the
+    detection's box in red; click for the full frame), whether fusion merged it into another belief, what resolve did with it
+    (<code>concept_graph.resolve_steps</code>: ≥ 3 detections, ≥ 10 points once denoised and after shared-point voting, adjacent parts merged), and
+    the outcome: kept as a resolved object <i>ω</i><sub>k</sub> with its class <i>ĉ</i><sub>k</sub> and oracle error <i>e</i><sub>k</sub>, or why it was discarded
+    (background: detection rate <i>r</i><sub>k</sub> &lt; 0.1 over the frames raytraced to show it; no class: no class's size range fits it).
+    A belief merged during fusion, or merged with adjacent parts, shares the outcome of the object it ended in.</p>
+  <table id="beliefs"></table>
+</main>
+<script>
+const STAGES = {
+  kept: "kept", background: "background", no_class: "no class", min_detections: "resolve: < 3 detections",
+  shared_points: "resolve: too few points once denoised", merge_adjacent: "resolve: too few points after voting", unmatched: "unmatched",
+};
+const ORDER = Object.keys(STAGES);
+const state = { timeline: null, base: "" };
+const $ = (id) => document.getElementById(id);
+const sym = (base, sub = "") => `<i>${base}</i>${sub === "" ? "" : `<sub>${sub}</sub>`}`;
+const beliefBadge = (id) => `<span class="belief" style="background: ${state.timeline.objects[id].color}">${sym("b", id)}</span>`;
+
+function hitStyle([x0, y0, x1, y1], [wx0, wy0, wx1, wy1]) {
+  const ww = wx1 - wx0, wh = wy1 - wy0;
+  return `left: ${(100 * ((x0 + x1) / 2 - wx0)) / ww}%; top: ${(100 * ((y0 + y1) / 2 - wy0)) / wh}%; width: ${(100 * (x1 - x0)) / ww}%; height: ${(100 * (y1 - y0)) / wh}%`;
+}
+
+function contextWindow([x0, y0, x1, y1]) {
+  const side = Math.min(1, Math.max(0.25, 3 * Math.max(x1 - x0, y1 - y0)));
+  const left = Math.min(Math.max(0, (x0 + x1) / 2 - side / 2), 1 - side), top = Math.min(Math.max(0, (y0 + y1) / 2 - side / 2), 1 - side);
+  return [left, top, left + side, top + side];
+}
+
+function closeUp(step, instance) {
+  const window = contextWindow(instance.box), [wx0, wy0, wx1, wy1] = window, scale = 100 / (wx1 - wx0);
+  return `<a class="locator" href="${state.base}${step.rgb}" target="_blank">
+    <div class="stage" style="width: ${scale}%; height: ${100 / (wy1 - wy0)}%; left: ${-wx0 * scale}%; top: ${(-wy0 * 100) / (wy1 - wy0)}%">
+      <img loading="lazy" src="${state.base}${step.rgb}"><div class="hit" style="${hitStyle(instance.box, [0, 0, 1, 1])}"></div></div></a>`;
+}
+
+function ownDetections(beliefId) {
+  return state.timeline.steps.flatMap((step) => step.instances.filter((instance) => instance.object === beliefId).map((instance) => ({ step, instance })));
+}
+
+function fusionCell(fate) {
+  return fate.fused_into === undefined ? "–" : `merged into ${beliefBadge(fate.fused_into)}${fate.fused_at === undefined || fate.fused_at === null ? "" : ` at ${sym("t")} = ${fate.fused_at}`}`;
+}
+
+function resolveCell(fate) {
+  if (!["kept", "background", "no_class", "unmatched"].includes(fate.stage)) return fate.text;
+  return fate.adjacent_parts && fate.adjacent_parts.length ? `adjacent parts merged with ${fate.adjacent_parts.map(beliefBadge).join(" ")}` : "kept as is";
+}
+
+function outcomeCell(id, fate) {
+  const object = state.timeline.objects[id];
+  const tag = `<span class="tag ${fate.stage}">${STAGES[fate.stage]}</span>`;
+  if (fate.stage !== "kept") return `${tag}<br>${["background", "no_class", "unmatched"].includes(fate.stage) ? fate.text : "discarded"}`;
+  const graph = `graph_viewer.html?graph=${encodeURIComponent(state.base + "graph.json")}&node=${fate.node}`;
+  return `${tag} <a href="${graph}" target="_blank">${sym("ω", fate.node)}</a><br>${sym("ĉ")} = <b>${object.class}</b>, ${sym("e")} = <span class="error ${object.error}">${object.error}</span>`;
+}
+
+function row(id) {
+  const fate = state.timeline.objects[id].fate, detections = ownDetections(+id);
+  return `<tr data-stage="${fate.stage}"><td>${beliefBadge(id)}</td><td>${detections.length}</td>
+    <td><div class="detections">${detections.map(({ step, instance }) => `<figure>${closeUp(step, instance)}<figcaption>${sym("d", `${step.step},${instance.index}`)}</figcaption></figure>`).join("")}</div></td>
+    <td>${fusionCell(fate)}</td><td>${resolveCell(fate)}</td><td>${outcomeCell(id, fate)}</td></tr>`;
+}
+
+function render() {
+  const shown = new Set(ORDER.filter((stage) => $(`stage_${stage}`) && $(`stage_${stage}`).checked));
+  const ids = Object.keys(state.timeline.objects).filter((id) => shown.has(state.timeline.objects[id].fate.stage))
+    .sort((a, b) => ORDER.indexOf(state.timeline.objects[a].fate.stage) - ORDER.indexOf(state.timeline.objects[b].fate.stage) || a - b);
+  $("beliefs").innerHTML = `<tr><th>belief</th><th>|own <i>d</i>|</th><th>own detections</th><th>fusion</th><th>resolve</th><th>outcome</th></tr>` + ids.map(row).join("");
+}
+
+function buildFilters() {
+  const counts = {};
+  for (const object of Object.values(state.timeline.objects)) counts[object.fate.stage] = (counts[object.fate.stage] || 0) + 1;
+  $("filters").innerHTML = ORDER.filter((stage) => counts[stage]).map((stage) =>
+    `<label><input type="checkbox" id="stage_${stage}" checked> <span class="tag ${stage}">${STAGES[stage]}</span> ${counts[stage]}</label>`).join(" ");
+  ORDER.filter((stage) => counts[stage]).forEach((stage) => $(`stage_${stage}`).addEventListener("input", render));
+}
+
+async function load(url) {
+  const response = await fetch(url);
+  if (!response.ok) { $("summary").textContent = `could not load ${url} (${response.status})`; return; }
+  state.timeline = await response.json();
+  state.base = url.slice(0, url.lastIndexOf("/") + 1);
+  $("timelineLink").href = `timeline.html?timeline=${encodeURIComponent(url)}`;
+  $("graphLink").href = `graph_viewer.html?graph=${encodeURIComponent(state.base + "graph.json")}`;
+  const objects = Object.values(state.timeline.objects);
+  $("summary").textContent = `${state.timeline.scene} · ${objects.length} beliefs · ${objects.filter((object) => object.fate.stage === "kept").length} kept`;
+  buildFilters();
+  render();
+}
+
+load(new URLSearchParams(location.search).get("timeline") || "outputs/graphs/ProcTHOR-Train-2/timeline.json");
+</script>
+</body>
+</html>
